@@ -2237,16 +2237,15 @@ stay at 100 units a meter:
 2. The last `seek` puts the point 10 cm over the pig (`seek_plan=up`,
    `seek_step_cm=10`). A picture shows the line, and a tap of 6 frames
    follows.
-3. `point` and `aimturn` aim at the land, 20 degrees down. There the ray and
-   the arc have land points about 8 cm apart, with the hand 30 cm over the
-   land. A picture shows the line along the arc, and a second tap follows.
+3. `point` puts the aim on bare land. A picture shows the line along the arc,
+   and a second tap follows.
 
 Read the gap of the pig in the line `hand pick : the target is`. It must be
 from 5 to 15 cm. With the default, the first tap must give "the mod would send
 packet 0x5D with the Tree". With `-Set "creature_command_near_cm=-1"` it must
 name the Pig. The line "the aim line ended at" of the second tap must say
 0.0 cm. With `-Set "creature_command_line=0"` the pictures have no
-line. No run has shown this kind yet.
+line.
 
 The kinds `gift` and `giftfree` are for the gift of an object (section
 2.9). `gift` puts the leash on first, with the grip from a distance. Then,

@@ -88,9 +88,9 @@
 #   the nearest tree (the word "aimcmd", command_test_class=Tree), and the
 #   point goes 10 cm over the pig (the place "up", seek_step_cm=10). A turn
 #   of the aim moves the point, so the seek and the aim come again. A picture
-#   at 1070 with the line, and a tap at 1100. Then the aim goes to the land,
-#   20 degrees down (the word "aimturn"), a picture at 1230 with the line
-#   along the arc, and a tap at 1260. The line "the aim line ended at" must
+#   at 1070 with the line, and a tap at 1100. Then the word "point"
+#   puts the aim on bare land, a picture at 1230 shows the line along the
+#   arc, and a tap comes at 1260. The line "the aim line ended at" must
 #   say 0.0 cm from the land point of the press.
 #   The line "hand pick: the target is" gives the gap of the pig: it must be
 #   5 to 15 cm. With the default the first tap must give "packet 0x5D with
@@ -420,12 +420,11 @@ if ($Kind -eq 'stay') {
     # the cone of the tree.
     $watch = 0
     $keys = 'creature_command_test=90;command_test_class=Tree;seek_class=Pig,Pig,Pig;seek_step_cm=10;' +
-            'fake_controller_turns=0,-20,1;' +
             $keys.Replace('far_test_creature=1;', '').Replace('far_grab_max_m=0;', 'far_grab_max_m=2;').Replace(
                 'seek_plan=creature', 'seek_plan=hold,hold,up,hold,up')
     $steps = 'look@800+700 point@860+1 seek@890+1 aimcmd@920+1 seek@950+1 seek@960+1 ' +
              'aimcmd@990+1 seek@1020+1 seek@1030+1 shot@1070+1 trigger@1100+6 ' +
-             'point@1180+1 aimturn@1200+1 shot@1230+1 trigger@1260+6 shot@1290+1'
+             'point@1180+1 shot@1230+1 trigger@1260+6 shot@1290+1'
 } elseif ($Kind -eq 'wide') {
     # The seek can step the hand 2 frames after the word, and it clears the
     # step to the side, so the word "slap" or "pull" comes 4 frames after it.

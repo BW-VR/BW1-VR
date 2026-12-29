@@ -16,21 +16,33 @@
 // miracle, and gives the Creature of the player the order to fight. The rest
 // is the game: the Creatures meet, the arena, the start of the fight mode.
 // Nothing goes to a file.
+//
+// THE LOG OF A FIGHT. One line for each event: the start of the fight mode
+// with the distances and the limits of the game, a refused start, the state
+// of the end, each action of the interface, and each press with its result
+// or with the reason why the game takes no move from it.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "../common/bw_addresses.h"
 #include "MinHook.h"
 #include "controller_math.h"
 #include "fight_math.h"
+#include "near_math.h"
 
 extern void ModLog(const char* format, ...);
 // hand_direct.cpp: the capsule of a Creature.
 bool HandDirectCreatureBody(void* creature, controller_math::Capsule* body);
+// hand_direct.cpp: the head and the hands of the player in the world, the
+// units in one meter of the room, and the GInterface.
+bool HandDirectPlayer(near_math::PlayerPoints* points);
+float HandDirectUnits();
+uint8_t* HandDirectInterface();
 uint64_t ControllersFrameCount();
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame);
 
@@ -56,6 +68,20 @@ const int kModelSize = 0x90;
 const int kModelFoe = 0x528C;         // the LH3DCreature of the other one
 const int kModeFight = 0x44;          // CameraModeNew3: the fight mode
 const int kModeArena = 0x48;
+const int kModeFightStatus = 0x64;    // 0 on, 1 it ends in 3 s, 2 off
+const int kModeInputOff = 0x2EC;      // nonzero: a script holds the camera
+const int kModeFocus = 0xF0;          // the land under the middle of the view
+const int kArenaRadius = 0x30;        // GArena: a float
+const int kArenaCreatures = 0x38;     // GArena: the two Creatures
+const int kCreatureArena = 0x10A0;    // Creature: its GArena
+const int kModelQueue = 0x4B30;       // LH3DCreature: the moves in the queue
+const int kMaxQueue = 12;             // fn_005D3EF0 takes no move past these
+const int kFaceButtons = 0x39;        // GInterface: 1 left, 2 right
+const int kFaceAction = 0x44;
+const int kFaceNextLand = 0x3F0;      // the land point of the pick record
+const int kFaceHandMode = 0x3AC;
+const int kFaceNextObject = 0x400;    // the object of the pick record
+const int kFaceBlock = 0x444;         // nonzero: fn_005D3EF0 takes no move
 const float kMapUnits = 6553.6f;      // map units in one unit of the world
 
 // The list of all Creatures: a node has the next node and the Creature.
@@ -76,6 +102,20 @@ const uint8_t kMakeFightBytes[8] = {0x51, 0x53, 0x56, 0x8B,
                                     0xF1, 0x8B, 0x06, 0x57};
 typedef void(__fastcall* MakeFightFn)(void* self, void* unused);
 
+// CameraModeNew3::StartFight: thiscall (GArena*), ret 4.
+const uintptr_t kStartFight = 0x0045A4D0;
+const uint8_t kStartFightBytes[8] = {0x83, 0xEC, 0x48, 0x53,
+                                     0x55, 0x56, 0x57, 0x8B};
+typedef void(__fastcall* StartFightFn)(void* self, void* unused, void* arena);
+StartFightFn o_StartFight = nullptr;
+// The step of the interface action of a fight: thiscall on GInterface, no
+// argument, ret (docs/creature.md, section 6.1).
+const uintptr_t kFightStep = 0x005D4AC0;
+const uint8_t kFightStepBytes[8] = {0x53, 0x55, 0x56, 0x8B,
+                                    0xF1, 0x8B, 0x0D, 0x5C};
+typedef int(__fastcall* FightStepFn)(void* self, void* unused);
+FightStepFn o_FightStep = nullptr;
+
 struct TestFight {
   uint64_t frame;     // fight_test: the frame of the second Creature, 0 off
   bool script;        // fight_test_script: the second Creature has the flag
@@ -94,6 +134,34 @@ const uint64_t kTestWait = 60;
 
 bool g_was_fight = false;
 uint64_t g_fight_frame = 0;
+
+// The state of the log of a fight.
+struct FightLog {
+  int status;           // CameraModeNew3+0x64, as the last line has it
+  int action;           // GInterface+0x44
+  int buttons;          // the buttons of the last step
+  const char* result;   // the result of the last step
+  uint64_t step_frame;  // the frame of the last step
+  bool foe;             // your Creature had a foe
+  uint64_t foe_frame;
+  bool said_no_mode;
+  int no_mode_buttons;
+};
+FightLog g_log = {-1, -1, 0, nullptr, 0, false, 0, false, 0};
+int g_event_lines = 0;
+const int kMaxEventLines = 400;
+int g_place_lines = 0;
+const int kMaxPlaceLines = 60;
+const uint64_t kPlaceFrames = 600;
+// The steps with a button down, and the moves that they made, for the report.
+uint64_t g_steps = 0;
+uint64_t g_moves = 0;
+
+bool EventRoom() {
+  if (g_event_lines >= kMaxEventLines) return false;
+  ++g_event_lines;
+  return true;
+}
 
 template <typename T>
 T Read(const void* base, int offset) {
@@ -229,6 +297,232 @@ void* Partner() {
   return nullptr;
 }
 
+// The place and the radius of an arena, in units.
+bool ArenaFacts(const void* arena, float place[3], float* radius) {
+  if (arena == nullptr || IsBadReadPtr(arena, kArenaCreatures + 8)) {
+    return false;
+  }
+  place[0] = Read<int32_t>(arena, kThingPlace) / kMapUnits;
+  place[1] = Read<float>(arena, kThingPlace + 8);
+  place[2] = Read<int32_t>(arena, kThingPlace + 4) / kMapUnits;
+  *radius = Read<float>(arena, kArenaRadius);
+  return true;
+}
+
+const char* const kPlayerParts[4] = {"head", "Hand", "left hand",
+                                     "right hand"};
+
+// The distance on the map from the player to a place: the nearest of the head
+// and the hands. -1 when the God view does not own the picture.
+int PlayerFrom(const float place[3], float* distance) {
+  near_math::PlayerPoints points;
+  if (!HandDirectPlayer(&points)) return -1;
+  return near_math::PlayerDistance(points, place, distance);
+}
+
+// The player in a line of the log.
+void PlayerText(const float place[3], char* text, size_t bytes) {
+  float d = 0.0f;
+  const int part = PlayerFrom(place, &d);
+  if (part < 0) {
+    strcpy_s(text, bytes, "The God view does not own the picture now");
+    return;
+  }
+  const float units = HandDirectUnits();
+  sprintf_s(text, bytes, "Your %s is %.1f units (%.2f m of the room) from it",
+            kPlayerParts[part], d, units > 0.0f ? d / units : 0.0f);
+}
+
+// The game starts the fight mode, or its camera is too far away and it does
+// not start it.
+void __fastcall h_StartFight(void* self, void* unused, void* arena) {
+  const bool before = Read<int32_t>(self, kModeFight) != 0;
+  float camera[3], focus[3];
+  memcpy(camera, reinterpret_cast<const void*>(bw::tech::kCameraPos),
+         sizeof(camera));
+  memcpy(focus, static_cast<const uint8_t*>(self) + kModeFocus,
+         sizeof(focus));
+  o_StartFight(self, unused, arena);
+  const bool now = Read<int32_t>(self, kModeFight) != 0;
+  float place[3], radius = 0.0f;
+  if (!EventRoom() || !ArenaFacts(arena, place, &radius)) return;
+  char player[160];
+  PlayerText(place, player, sizeof(player));
+  bool script = false;
+  for (int i = 0; i < 2; ++i) {
+    const void* creature = Read<void*>(arena, kArenaCreatures + 4 * i);
+    script = script || (creature != nullptr &&
+                        (Read<uint16_t>(creature, kThingFlags) &
+                         kThingFlagScript) != 0);
+  }
+  ModLog("fight view   : the game %s the fight mode%s for the arena %p at "
+         "%.1f %.1f with the radius %.1f. The game camera is %.1f units from "
+         "it and looks at a place %.1f units from it. The game refuses past "
+         "%.1f units, and past %.1f units when that place is past %.1f. %s. A "
+         "script controls %s, frame %llu", now ? "starts" : "REFUSES",
+         before ? " (it was on)" : "", arena, place[0], place[2], radius,
+         fight_math::MapDistance(camera, place),
+         fight_math::MapDistance(focus, place), 6.0f * radius, 4.2f * radius,
+         3.2f * radius, player,
+         script ? "one of the Creatures, so the game starts it at each distance"
+                : "none of the Creatures", ControllersFrameCount());
+}
+
+// THE STEP OF A FIGHT. It reads the pick record and the buttons, and it sends
+// a move. The log says what came of a press, once for each press and once
+// more when the result changes: the step runs on each frame while the button
+// is down.
+int __fastcall h_FightStep(void* self, void* unused) {
+  uint8_t* face = static_cast<uint8_t*>(self);
+  const int buttons = face[kFaceButtons] & 3;
+  if (buttons == 0) {
+    g_log.buttons = 0;
+    return o_FightStep(self, unused);
+  }
+  const uint64_t frame = ControllersFrameCount();
+  void* own = OwnCreature();
+  void* partner = Partner();
+  void* object = Read<void*>(face, kFaceNextObject);
+  const uint8_t* model = Model(own);
+  const int queue = model != nullptr ? Read<int32_t>(model, kModelQueue) : -1;
+  const bool blocked = Read<int32_t>(face, kFaceBlock) != 0;
+  const int answer = o_FightStep(self, unused);
+  const int queue_after =
+      model != nullptr ? Read<int32_t>(model, kModelQueue) : -1;
+  ++g_steps;
+  const char* result = nullptr;
+  if (!g_was_fight) {
+    result = "nothing: the fight mode of the camera is off";
+  } else if (object == nullptr) {
+    result = "a move of your Creature to the land point";
+    ++g_moves;
+  } else if (queue_after > queue) {
+    result = object == own ? "a block" : "an attack";
+    ++g_moves;
+  } else if (object != own && object != partner) {
+    result = "nothing: the object is no Creature of this fight";
+  } else if (queue >= kMaxQueue) {
+    result = "nothing: the queue has 12 moves";
+  } else if (blocked) {
+    result = "nothing: the interface takes no move now (+0x444)";
+  } else {
+    result = "nothing: no ray hits the mesh of the Creature";
+  }
+  const bool press = buttons != g_log.buttons || frame > g_log.step_frame + 2;
+  if ((press || result != g_log.result) && EventRoom()) {
+    const int32_t* land = reinterpret_cast<const int32_t*>(face + kFaceNextLand);
+    ModLog("fight view   : a press of the %s button in the fight on %s %p "
+           "makes %s. The land point is %.1f %.1f, the queue has %d moves "
+           "(%d before), the interface action is 0x%X, frame %llu",
+           (buttons & 1) != 0 ? "left" : "right",
+           object == nullptr   ? "the land"
+           : object == own     ? "your Creature"
+           : object == partner ? "the other Creature"
+                               : "another object",
+           object, result, land[0] / kMapUnits, land[1] / kMapUnits,
+           queue_after, queue, Read<int32_t>(face, kFaceAction), frame);
+  }
+  g_log.buttons = buttons;
+  g_log.result = result;
+  g_log.step_frame = frame;
+  return answer;
+}
+
+// The lines of a fight with no fight mode: the Creatures fight, and the game
+// takes no press and no gesture for the fight.
+void LogNoMode(const uint8_t* mode, uint64_t frame) {
+  const bool foe = Foe(Model(OwnCreature())) != nullptr;
+  if (foe != g_log.foe) {
+    g_log.foe = foe;
+    g_log.foe_frame = frame;
+    g_log.said_no_mode = false;
+    if (EventRoom()) {
+      ModLog("fight view   : %s, frame %llu",
+             foe ? "your Creature is in a fight"
+                 : "your Creature is in no fight now", frame);
+    }
+  }
+  if (!foe || g_was_fight) return;
+  if (!g_log.said_no_mode && frame > g_log.foe_frame + 60) {
+    g_log.said_no_mode = true;
+    float place[3], radius = 0.0f;
+    char player[160] = "Its arena is not known";
+    if (ArenaFacts(Read<void*>(OwnCreature(), kCreatureArena), place,
+                   &radius)) {
+      PlayerText(place, player, sizeof(player));
+    }
+    if (EventRoom()) {
+      ModLog("fight view   : your Creature fights and the fight mode is off "
+             "(state %d), so no press and no gesture is a move of the fight. "
+             "%s, the radius of the arena is %.1f units, frame %llu",
+             Read<int32_t>(mode, kModeFightStatus), player, radius, frame);
+    }
+  }
+  const uint8_t* face = HandDirectInterface();
+  const int buttons = face != nullptr ? face[kFaceButtons] & 3 : 0;
+  if (buttons != 0 && g_log.no_mode_buttons == 0 && EventRoom()) {
+    ModLog("fight view   : a press of the %s button is no move of the fight: "
+           "the fight mode is off. The interface action is 0x%X, frame %llu",
+           (buttons & 1) != 0 ? "left" : "right",
+           Read<int32_t>(face, kFaceAction), frame);
+  }
+  g_log.no_mode_buttons = buttons;
+}
+
+// The lines while the fight mode is on.
+void LogMode(const uint8_t* mode, uint64_t frame) {
+  const int status = Read<int32_t>(mode, kModeFightStatus);
+  if (status != g_log.status) {
+    g_log.status = status;
+    if (status != 0 && EventRoom()) {
+      ModLog("fight view   : the game ends the fight %s, frame %llu",
+             status == 1 ? "in 3 seconds (state 1)" : "now (state 2)", frame);
+    }
+  }
+  const uint8_t* face = HandDirectInterface();
+  if (face != nullptr) {
+    const int action = Read<int32_t>(face, kFaceAction);
+    if (action != g_log.action) {
+      g_log.action = action;
+      if (EventRoom()) {
+        ModLog("fight view   : the interface action is 0x%X, the hand mode is "
+               "0x%X, frame %llu", action, Read<int32_t>(face, kFaceHandMode),
+               frame);
+      }
+    }
+  }
+  if ((frame - g_fight_frame) % kPlaceFrames == kPlaceFrames - 1 &&
+      g_place_lines < kMaxPlaceLines) {
+    ++g_place_lines;
+    float place[3], radius = 0.0f;
+    if (ArenaFacts(Read<void*>(mode, kModeArena), place, &radius)) {
+      char player[160];
+      PlayerText(place, player, sizeof(player));
+      ModLog("fight view   : the fight goes on. %s, and the game camera is "
+             "%.1f units from it, frame %llu", player,
+             fight_math::MapDistance(reinterpret_cast<const float*>(
+                                         bw::tech::kCameraPos), place),
+             frame);
+    }
+  }
+}
+
+bool Hook(uintptr_t address, const uint8_t* bytes, size_t count,
+          void* replacement, void** original, const char* name) {
+  void* target = reinterpret_cast<void*>(address);
+  if (!SameBytes(address, bytes, count)) {
+    ModLog("hooks        : %s at 0x%08X does not have the bytes of the "
+           "disassembly, so it has no hook", name,
+           static_cast<unsigned>(address));
+    return false;
+  }
+  MH_STATUS status = MH_CreateHook(target, replacement, original);
+  if (status == MH_OK) status = MH_EnableHook(target);
+  ModLog("hooks        : %s at 0x%08X %s", name,
+         static_cast<unsigned>(address), status == MH_OK ? "ok" : "FAILED");
+  return status == MH_OK;
+}
+
 void TestStop(const char* why, uint64_t frame) {
   ModLog("fight test   : %s, so the test makes no fight, frame %llu", why,
          frame);
@@ -352,17 +646,40 @@ void FightViewBeforeUpdate(uint8_t* mode) {
 
 void FightViewAfterUpdate(uint8_t* mode) {
   const bool fight = Read<int32_t>(mode, kModeFight) != 0;
-  if (fight == g_was_fight) return;
-  g_was_fight = fight;
   const uint64_t frame = ControllersFrameCount();
-  if (fight) {
-    g_fight_frame = frame;
-    ModLog("fight view   : the fight mode is on, the arena is %p, frame %llu",
-           Read<void*>(mode, kModeArena), frame);
-  } else {
-    ModLog("fight view   : the fight mode is off after %llu frames, frame "
-           "%llu", frame - g_fight_frame, frame);
+  if (fight != g_was_fight) {
+    g_was_fight = fight;
+    if (fight) {
+      g_fight_frame = frame;
+      g_log.status = 0;
+      g_log.action = -1;
+      float place[3] = {0.0f, 0.0f, 0.0f}, radius = 0.0f;
+      const void* arena = Read<void*>(mode, kModeArena);
+      char player[160] = "";
+      if (ArenaFacts(arena, place, &radius)) {
+        PlayerText(place, player, sizeof(player));
+      }
+      ModLog("fight view   : the fight mode is on, the arena is %p at %.1f "
+             "%.1f with the radius %.1f. %s, and the game camera is %.1f units "
+             "from it, frame %llu", arena, place[0], place[2], radius, player,
+             fight_math::MapDistance(reinterpret_cast<const float*>(
+                                         bw::tech::kCameraPos), place),
+             frame);
+    } else {
+      ModLog("fight view   : the fight mode is off after %llu frames, frame "
+             "%llu", frame - g_fight_frame, frame);
+    }
   }
+  if (fight) LogMode(mode, frame);
+  LogNoMode(mode, frame);
+}
+
+// One line in each report window with a press in a fight.
+void FightViewReport() {
+  if (g_steps == 0) return;
+  ModLog("fight view   : %llu interface steps with a button down in a fight, "
+         "%llu of them made a move, this window", g_steps, g_moves);
+  g_steps = g_moves = 0;
 }
 
 // The words "aimfoe" and "aimmine" of the scripted controller: a point at 60
@@ -386,6 +703,12 @@ bool FightViewTestPoint(bool foe, float out[3]) {
 // From mod_main.cpp, after ComfortCameraInstall.
 void FightViewInstall() {
   Load();
+  Hook(kStartFight, kStartFightBytes, sizeof(kStartFightBytes),
+       reinterpret_cast<void*>(&h_StartFight),
+       reinterpret_cast<void**>(&o_StartFight), "CameraModeNew3::StartFight");
+  Hook(kFightStep, kFightStepBytes, sizeof(kFightStepBytes),
+       reinterpret_cast<void*>(&h_FightStep),
+       reinterpret_cast<void**>(&o_FightStep), "the step of a fight");
   if (g_test.frame != 0) {
     ModLog("fight test   : test key fight_test=%llu: a second Creature at that "
            "frame and a fight %llu frames later (fight_test_script=%d, "

@@ -12986,3 +12986,7 @@ bool HandDirectPlayer(near_math::PlayerPoints* points) {
   *points = g_player.points;
   return true;
 }
+
+float HandDirectUnits() { return RoomUnits(); }
+
+uint8_t* HandDirectInterface() { return g_face; }

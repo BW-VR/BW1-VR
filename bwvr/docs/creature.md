@@ -2016,6 +2016,27 @@ fight marks  : N draws of a mark of a fight went to the place of the mark and 0 
 
 The numbers in these lines are an example: no run had a fight.
 
+`fight_view.cpp` logs the fight itself, one line for each event:
+
+- `your Creature is in a fight` and `your Creature is in no fight now`.
+- The start of the fight mode, with the arena, its radius, the distances of
+  the game camera and of the player, and the limits of the game. A start that
+  the game refuses has the word `REFUSES`.
+- `the fight mode is on` and `the fight mode is off`, and the state of the end
+  (`CameraModeNew3+0x64`: 0 on, 1 it ends in 3 seconds, 2 off).
+- Each action of the interface (`GInterface+0x44`) and the hand mode.
+- Each press of the fight with what it makes: an attack, a block, a move to
+  the land, or `nothing` with the reason. The reasons are: the fight mode is
+  off, the object is no Creature of this fight, the queue has 12 moves, the
+  interface takes no move (`+0x444`), and no ray hits the mesh.
+- A press while the Creatures fight with the fight mode off.
+- The distance of the player and of the game camera, each 600 frames.
+
+```
+fight view   : the game REFUSES the fight mode for the arena P at X Z with the radius R. The game camera is D units from it ...
+fight view   : a press of the right button in the fight on the other Creature P makes an attack. The land point is X Z, the queue has 1 moves (0 before) ...
+```
+
 ### 6.5 What is not known
 
 - No run has the test fight of section 6.6 yet.

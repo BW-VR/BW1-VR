@@ -353,7 +353,7 @@ other release goes to the game.
 - The test key `test_script_lock` makes such an object in a desktop run
   (`grab.md`, "The log of the pick"). `village_run.ps1 -Kind scriptclick` is
   the press at the Hand, and `-Kind farscript` is the far touch.
-- Not run: the two recipes, the bells of Land 4 and the singing stones.
+- Not run: the bells of Land 4 and the singing stones.
 - Known limit: the release of `fn_005D3700` also counts for an object with no
   valid tap. Some scripts wait for a click on such an object, for example the
   Pied Piper and the hidden phone boxes. The mod gives these objects no

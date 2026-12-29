@@ -802,11 +802,10 @@ game as it is.
       at the Hand: `village_run.ps1 -Kind aimsign`. The word `aimfar` does
       not find the silver scroll at the door, because the draw gives scrolls
       a list of their own.
-    - A press on an object that only a script watches (`script_click`):
-      `village_run.ps1 -Kind scriptclick` and `-Kind farscript`, each with
-      the key at 1 and at 0. Then the bells of Land 4 and the singing stones
-      of Land 1 (`village.md`, "An object that only a script watches"). The
-      stones and the bells need a recipe.
+    - A press on the bells of Land 4 and on the singing stones of Land 1
+      (`script_click`, `village.md`, "An object that only a script
+      watches"). The recipes `scriptclick` and `farscript` use a house. The
+      stones and the bells need a recipe and a test save.
     - The grip on the Creature at 12 to 15 cm: `creature_recipe.ps1 -Kind
       wide` has grips at 9.7 and 11.1 cm only (the steps `slap` and the
       pull). Needs a step to that distance.

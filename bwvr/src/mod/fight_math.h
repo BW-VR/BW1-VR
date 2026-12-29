@@ -119,6 +119,7 @@ inline float MapDistance(const float a[3], const float b[3]) {
 // so only the first limit counts. scale is the factor of the game: 1 at the
 // start, and 0.75 while a press of the left button lasts.
 const float kReachRadii = 6.0f;
+const float kPressScale = 0.75f;
 
 inline bool InReach(float distance, float radius, float scale = 1.0f) {
   return !(distance > kReachRadii * radius * scale);

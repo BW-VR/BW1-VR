@@ -1999,8 +1999,10 @@ puts them.
 | `fight_grip` | 1 | 1: in a fight, a press on a Creature at the Hand hits the place of the body that is nearest to the Hand's point, and no Creature is a far target. 0: the game's ray through the pointer, and your Creature stays a far target of the leash |
 | `fight_mark_depth` | 1 | 1: the marks of a fight are at their place on the body, with the size on the screen that the game gives. 0: half way between the camera and their place, as the game puts them |
 | `fight_move` | 1 | 1: in a fight the player moves the God view, and the game camera stays with the fight (section 6.7). 0: the view is at the camera of the fight, and only the zoom acts |
+| `fight_near` | 1 | 1: the fight mode starts and ends by the distance of the player from the arena (section 6.8). 0: by the distance of the game camera |
 
-`fight_move` is on the debug page of the ring (Creature, Fight move).
+These keys are on the debug page of the ring, in the group Creature: Fight
+move and Fight reach.
 
 The log has one line for each press of a fight on a Creature, and one more
 when the result of the ray changes. It says whether the ray of the Hand and
@@ -2121,6 +2123,46 @@ the turn and the teleport do not act.
 ```
 fight view   : fight_move=1. In a fight of Creatures the player moves the God view, and the game camera stays with the fight
 comfort      : the fight is over, and the game camera goes from X Y Z back over your place, to X Y Z. The view stays, update U
+```
+
+### 6.8 The fight mode near the player (`fight_near`)
+
+**The limits of the game [V].** The radius of an arena is the size of the
+larger Creature times 15 times 2.6, and 60 units at the most (`0x00424FB0`).
+`WantToQuitFight` `0x0045A390` (thiscall, the camera, its look point and a
+factor, `ret 0x1C`) says yes in two cases:
+
+- The camera is more than 6 radii away.
+- The camera is more than 4.2 radii away and its look point is more than 3.2
+  radii away.
+
+The game asks it at these times:
+
+- `StartFight` asks with the factor 1. With a yes there is no fight mode, so
+  no press and no gesture is a move of the fight. When one of the Creatures
+  has the flag of a script, the mode starts at each distance.
+- `Update` asks with the factor 0.75 while the left button is down. A yes ends
+  the fight mode.
+
+`Update` also has a second start. It starts the mode of a fight that goes on
+when the camera and its look point are in the arena for one second.
+
+In the God view the game camera is about 257 units on the map from the
+player's place. With a radius of 39 units, 6 radii are 234 units.
+
+**What the mod does.** With `fight_near=1`, while the God view owns the
+picture, `h_WantToQuit` (`fight_view.cpp`) gives the answer of 6 radii times
+the factor for the player. The place of the player is the nearest of the head
+and the hands on the map, as for the script words about the camera
+(`god-view.md`, section 16.3). The player has no look point, so the second
+limit does not count. The mod also makes the second start: when the player is
+within 4.5 radii of a fight with no fight mode for one second, it calls
+`StartFight`. It does not do that for a fight that the game ended by itself
+(state 1).
+
+```
+fight view   : fight_near=1. The fight mode starts and ends by the distance of the player
+fight view   : the game asks if the camera left the fight. The camera of the game gives yes, and you at D units (the limit is L) give no (fight_near=1), frame F
 ```
 
 ## 7. Tests

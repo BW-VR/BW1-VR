@@ -352,6 +352,8 @@ void CreatureCommandLineChange(const char* by);
 // A fight of Creatures (fight_view.cpp).
 int FightMoveValue();
 void FightMoveChange(const char* by);
+int FightNearValue();
+void FightNearChange(const char* by);
 int CreatureStayModeValue();
 void CreatureStayModeChange(const char* by);
 // The Creature with no press (controllers.cpp, ui_panel.cpp).
@@ -947,6 +949,8 @@ const Switch kSwitches[] = {
     // Creature
     {kGroupCreature, L"Fight move", L"You move in a fight of Creatures",
      "fight_move", FightMoveValue, FightMoveChange, L"off|on"},
+    {kGroupCreature, L"Fight reach", L"Place that keeps the fight mode on",
+     "fight_near", FightNearValue, FightNearChange, L"game camera|you"},
     {kGroupCreature, L"Command rule", L"Rule of the Creature command",
      "creature_command_rule", CreatureCommandRuleValue,
      CreatureCommandRuleChange, L""},
@@ -1601,6 +1605,9 @@ const wchar_t* const kTips[] = {
     // Fight move
     L"On: in a fight of Creatures you walk, turn, zoom, teleport and hold the "
     L"world. Off: the view is at the camera of the game.",
+    // Fight reach
+    L"You: the fight mode starts and stays while you are near the fight. Game "
+    L"camera: it needs the game camera near the fight.",
     // Command rule
     L"4: a press on the land stays a walk. 3 and 2: a press goes to a live "
     L"target. 1: the press fixes its kind. A step goes down to 1, then to 4.",

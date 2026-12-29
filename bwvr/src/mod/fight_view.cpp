@@ -24,6 +24,14 @@
 // fight. comfort_camera.cpp has the rule (FightHoldsView). A fight that
 // starts out of the reach of the game takes the view there one time.
 //
+// THE FIGHT MODE NEAR THE PLAYER (fight_near=1). StartFight refuses the mode
+// and Update ends it when the camera is far from the arena
+// (WantToQuitFight). In the God view the game camera is about 257 units on
+// the map behind the player's place, so a fight at the player's feet can have
+// no fight mode. The hook gives the function the place of the player. The
+// second start of the game needs its camera in the arena, so the mod makes
+// that start when the player is near a fight for one second.
+//
 // THE LOG OF A FIGHT. One line for each event: the start of the fight mode
 // with the distances and the limits of the game, a refused start, the state
 // of the end, each action of the interface, and each press with its result
@@ -118,6 +126,16 @@ const uint8_t kStartFightBytes[8] = {0x83, 0xEC, 0x48, 0x53,
                                      0x55, 0x56, 0x57, 0x8B};
 typedef void(__fastcall* StartFightFn)(void* self, void* unused, void* arena);
 StartFightFn o_StartFight = nullptr;
+// CameraModeNew3::WantToQuitFight: thiscall (LHPoint camera, LHPoint focus,
+// float scale), ret 0x1C, a bool in al.
+const uintptr_t kWantToQuit = 0x0045A390;
+const uint8_t kWantToQuitBytes[9] = {0x83, 0xEC, 0x18, 0x56, 0x8B,
+                                     0xF1, 0x8B, 0x46, 0x44};
+typedef bool(__fastcall* WantToQuitFn)(void* self, void* unused, float x,
+                                       float y, float z, float focus_x,
+                                       float focus_y, float focus_z,
+                                       float scale);
+WantToQuitFn o_WantToQuit = nullptr;
 // The step of the interface action of a fight: thiscall on GInterface, no
 // argument, ret (docs/creature.md, section 6.1).
 const uintptr_t kFightStep = 0x005D4AC0;
@@ -143,15 +161,24 @@ TestFight g_test = {};
 const uint64_t kTestWait = 60;
 
 struct Settings {
-  bool move;   // fight_move: the player moves the God view in a fight
+  bool move;      // fight_move: the player moves the God view in a fight
+  bool by_place;  // fight_near: the player stands for the camera
 };
-Settings g_settings = {true};
+Settings g_settings = {true, true};
 
 // The time of a start out of reach, for the one cut to the fight. 0 for none.
 ULONGLONG g_go_at = 0;
 // The game puts the focus on the land in the update after a jump, so the cut
 // waits for this time (kWatchLandedRestMs in comfort_camera.cpp).
 const ULONGLONG kGoMs = 100;
+
+// The second start: how long the player is near a fight with no fight mode,
+// and the fight that the game ended by itself, which does not start again.
+ULONGLONG g_near_since = 0;
+const ULONGLONG kNearStartMs = 1000;
+const void* g_ended_arena = nullptr;
+uint64_t g_quit_asks = 0;     // the calls that got the place of the player
+uint64_t g_quit_other = 0;    // the calls where the camera had another answer
 
 bool g_was_fight = false;
 uint64_t g_fight_frame = 0;
@@ -255,6 +282,7 @@ void Load() {
   if (strlen(path) + 9 >= MAX_PATH) return;
   strcat_s(path, MAX_PATH, "bwvr.ini");
   g_settings.move = IniInt(path, "fight_move", 1) != 0;
+  g_settings.by_place = IniInt(path, "fight_near", 1) != 0;
   const int frame = IniInt(path, "fight_test", 0);
   g_test.frame = frame > 0 ? static_cast<uint64_t>(frame) : 0;
   g_test.script = IniInt(path, "fight_test_script", 0) != 0;
@@ -353,6 +381,37 @@ void PlayerText(const float place[3], char* text, size_t bytes) {
   const float units = HandDirectUnits();
   sprintf_s(text, bytes, "Your %s is %.1f units (%.2f m of the room) from it",
             kPlayerParts[part], d, units > 0.0f ? d / units : 0.0f);
+}
+
+// Whether the camera is so far from the fight that the mode ends or does not
+// start. The place of the player stands for the camera and the arena for its
+// look point, so only the limit of 6 radii counts (fight_math::InReach).
+bool __fastcall h_WantToQuit(void* self, void* unused, float x, float y,
+                             float z, float focus_x, float focus_y,
+                             float focus_z, float scale) {
+  const bool game = o_WantToQuit(self, unused, x, y, z, focus_x, focus_y,
+                                 focus_z, scale);
+  if (!g_settings.by_place) return game;
+  float place[3], radius = 0.0f, distance = 0.0f;
+  if (Read<int32_t>(self, kModeFight) == 0 ||
+      !ArenaFacts(Read<void*>(self, kModeArena), place, &radius) ||
+      PlayerFrom(place, &distance) < 0) {
+    return game;
+  }
+  const bool quit = !fight_math::InReach(distance, radius, scale);
+  ++g_quit_asks;
+  if (quit != game) ++g_quit_other;
+  static int said = 0;
+  if ((quit || quit != game) && said < 40 &&
+      (g_quit_other <= 4 || quit)) {
+    ++said;
+    ModLog("fight view   : the game asks if the camera left the fight. The "
+           "camera of the game gives %s, and you at %.1f units (the limit is "
+           "%.1f) give %s (fight_near=1), frame %llu", game ? "yes" : "no",
+           distance, fight_math::kReachRadii * radius * scale,
+           quit ? "yes" : "no", ControllersFrameCount());
+  }
+  return quit;
 }
 
 // The game starts the fight mode, or its camera is too far away and it does
@@ -535,6 +594,48 @@ void LogMode(const uint8_t* mode, uint64_t frame) {
   }
 }
 
+// THE SECOND START (fight_near=1). The game starts the fight mode of a fight
+// that goes on when its camera and its look point are in the arena for one
+// second. The player stands for both, within the reach that also keeps the
+// mode on while a press of the left button lasts. A fight that the game ended
+// by itself does not start again.
+void StartNear(uint8_t* mode) {
+  const void* own = OwnCreature();
+  const uint8_t* foe = Foe(Model(own));
+  const void* arena = foe != nullptr ? Read<void*>(own, kCreatureArena)
+                                     : nullptr;
+  if (foe == nullptr) g_ended_arena = nullptr;
+  if (Read<int32_t>(mode, kModeFight) != 0) {
+    if (Read<int32_t>(mode, kModeFightStatus) == 1) {
+      g_ended_arena = Read<void*>(mode, kModeArena);
+    }
+    g_near_since = 0;
+    return;
+  }
+  float place[3], radius = 0.0f, distance = 0.0f;
+  if (!g_settings.by_place || o_StartFight == nullptr || arena == nullptr ||
+      arena == g_ended_arena || Read<int32_t>(mode, kModeInputOff) != 0 ||
+      !ArenaFacts(arena, place, &radius) ||
+      Read<void*>(arena, kArenaCreatures) == nullptr ||
+      Read<void*>(arena, kArenaCreatures + 4) == nullptr ||
+      PlayerFrom(place, &distance) < 0 ||
+      !fight_math::InReach(distance, radius, fight_math::kPressScale)) {
+    g_near_since = 0;
+    return;
+  }
+  const ULONGLONG now = GetTickCount64();
+  if (g_near_since == 0) g_near_since = now;
+  if (now - g_near_since < kNearStartMs) return;
+  g_near_since = now;
+  if (EventRoom()) {
+    ModLog("fight view   : you are near a fight with no fight mode for 1 s, "
+           "%.1f units from its arena, so the mod asks the game to start the "
+           "mode (fight_near=1), frame %llu", distance,
+           ControllersFrameCount());
+  }
+  h_StartFight(mode, nullptr, const_cast<void*>(arena));
+}
+
 bool Hook(uintptr_t address, const uint8_t* bytes, size_t count,
           void* replacement, void** original, const char* name) {
   void* target = reinterpret_cast<void*>(address);
@@ -668,8 +769,8 @@ void TestStep(uint64_t frame) {
 
 // Around each update of the player's camera mode (comfort_camera.cpp).
 void FightViewBeforeUpdate(uint8_t* mode) {
-  (void)mode;
   TestStep(ControllersFrameCount());
+  StartNear(mode);
 }
 
 void FightViewAfterUpdate(uint8_t* mode) {
@@ -704,6 +805,13 @@ void FightViewAfterUpdate(uint8_t* mode) {
 
 // One line in each report window with a press in a fight.
 void FightViewReport() {
+  if (g_quit_asks != 0) {
+    ModLog("fight view   : %llu times the game asked if the camera left the "
+           "fight, and you stood for the camera. %llu times the camera of the "
+           "game gives another answer (fight_near=1), this window",
+           g_quit_asks, g_quit_other);
+    g_quit_asks = g_quit_other = 0;
+  }
   if (g_steps == 0) return;
   ModLog("fight view   : %llu interface steps with a button down in a fight, "
          "%llu of them made a move, this window", g_steps, g_moves);
@@ -732,6 +840,18 @@ void FightMoveChange(const char* by) {
          g_settings.move
              ? "In a fight you walk, zoom, turn, teleport and hold the world"
              : "In a fight the view is at the camera of the game");
+}
+
+int FightNearValue() { return g_settings.by_place ? 1 : 0; }
+
+void FightNearChange(const char* by) {
+  g_settings.by_place = !g_settings.by_place;
+  ControllersGesturePulse(0.5f, g_settings.by_place ? 0.24f : 0.08f);
+  ModLog("test key     : %s: fight_near is %d now, frame %llu. %s", by,
+         g_settings.by_place ? 1 : 0, ControllersFrameCount(),
+         g_settings.by_place
+             ? "The fight mode follows your distance from the fight"
+             : "The fight mode follows the distance of the game camera");
 }
 
 // The words "aimfoe" and "aimmine" of the scripted controller: a point at 60
@@ -763,6 +883,15 @@ void FightViewInstall() {
   Hook(kStartFight, kStartFightBytes, sizeof(kStartFightBytes),
        reinterpret_cast<void*>(&h_StartFight),
        reinterpret_cast<void**>(&o_StartFight), "CameraModeNew3::StartFight");
+  ModLog("fight view   : fight_near=%d. %s", g_settings.by_place ? 1 : 0,
+         g_settings.by_place
+             ? "The fight mode starts and ends by the distance of the player"
+             : "The fight mode starts and ends by the distance of the game "
+               "camera");
+  Hook(kWantToQuit, kWantToQuitBytes, sizeof(kWantToQuitBytes),
+       reinterpret_cast<void*>(&h_WantToQuit),
+       reinterpret_cast<void**>(&o_WantToQuit),
+       "CameraModeNew3::WantToQuitFight");
   Hook(kFightStep, kFightStepBytes, sizeof(kFightStepBytes),
        reinterpret_cast<void*>(&h_FightStep),
        reinterpret_cast<void**>(&o_FightStep), "the step of a fight");

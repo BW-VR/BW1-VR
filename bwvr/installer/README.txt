@@ -410,7 +410,8 @@ controller. The left menu button opens the game menu with each hand.
                       pull up.
   Grip, scroll        Put the glow of your Hand on a scroll and close
                       the grip: the scroll starts. The same press
-                      knocks on a house.
+                      knocks on a house, and it rings a bell or a
+                      singing stone of a quest.
   Grip, forest        Put your Hand in a forest and keep the grip
                       closed. After a moment a tree is in your Hand.
   Grip, store         On the food or wood of a store, on a field or on
@@ -424,7 +425,8 @@ controller. The left menu button opens the game menu with each hand.
                       The object comes to your Hand. On a far pile of
                       a store, a far field or far fish, the closed grip
                       collects with no pull. On a far scroll, the closed grip
-                      starts the scroll.
+                      starts the scroll. A far bell or a far singing
+                      stone of a quest rings in the same way.
   Grip, far Creature  Point at your Creature from a distance. A short
                       grip changes its leash. Keep the grip closed,
                       and your Creature stops and stays until you
@@ -813,6 +815,12 @@ only when no other object is in reach. The scroll of a challenge
 starts at the first press of the grip on it. Set scroll_reach_cm in
 bwvr.ini to change the 10 cm. Set scroll_click=0 and scroll_draw=0
 to turn off the press on a scroll and the drawing of its halo.
+
+Some quests wait for a click on an object that your Hand cannot take,
+for example a bell or a singing stone. Such an object is a target of
+the grip, at your Hand and from a distance. An object that your Hand
+can take comes before it. Set script_click=0 in bwvr.ini to turn this
+off.
 
 A glow at the point of the Hand itself is off. To turn it on, set
 "Glow at the Hand's point" in the launcher. Its color is the color

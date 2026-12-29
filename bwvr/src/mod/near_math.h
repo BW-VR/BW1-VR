@@ -373,6 +373,52 @@ inline int ScrollPress(bool taps, bool drawn, bool click_on) {
   return drawn && click_on ? kScrollPressClick : kScrollPressNone;
 }
 
+// A PRESS THAT ONLY A SCRIPT WATCHES (script_click). A script can make an
+// object that the Hand cannot pick up (SET_ID_PICKUPABLE 0) and then wait for
+// a click on it: the bells of a quest, the stones that sing. The game does
+// not tap such an object, but it records the click for the scripts. Its press
+// tests only that the object is available and that a tap is valid for its
+// class.
+//
+// available: slot 0x190. tap_valid: InterfaceValidToTap gives 1. locked: slot
+// 0x180 gives 1, so no tap follows the click. An object that is not locked
+// has a plain tap or a pick up, and it is not this case.
+inline bool ScriptPress(bool available, bool tap_valid, bool locked,
+                        bool key_on) {
+  return key_on && locked && available && tap_valid;
+}
+
+// ONE PRESS IS ONE CLICK. The game records a click at the press of the Action
+// button, and it records the object of the pick record again at the release.
+// The click of a mouse is so short that a script sees the two as one. A grip
+// is longer, so the script would count two. The press of a far touch goes up
+// with no object in the pick record, and that release takes the click away
+// before a slow script reads it.
+//
+// So the release that belongs to a press on such an object is not for the
+// scripts. Press() starts the guard, and Drop() ends it when a different
+// press comes. Step() is for each step of the interface: true while the bit
+// of the release is set. The guard ends when the bit goes away.
+struct ClickGuard {
+  bool pending;
+  bool releasing;
+
+  void Press() {
+    pending = true;
+    releasing = false;
+  }
+  void Drop() { pending = releasing = false; }
+  bool Step(bool released) {
+    if (!pending) return false;
+    if (released) {
+      releasing = true;
+      return true;
+    }
+    if (releasing) Drop();
+    return false;
+  }
+};
+
 // THE PLACE OF A POINT OF THE PICTURE (a desktop test). A point of the world
 // shows at one pixel in the picture of each eye. From the two pixels and the
 // two cameras the point is known again: each eye gives two planes through its
@@ -543,6 +589,11 @@ const int kTouchCm = 1;  // hand_touch_cm
 //      reach of a scroll (ScrollReach). It is the target only when no other
 //      body is in the reach of the pick, so the longer reach takes no tree
 //      and no house from the Hand.
+//
+// AN OBJECT THAT ONLY A SCRIPT WATCHES (ScriptPress) takes no grip from an
+// object that the Hand can hold. When the point touches it, it is under rule
+// 4, after each other body of that rule. When the point does not touch it, it
+// is under rule 6 (ScriptOut), as a signpost that the point is not in.
 struct Target {
   Gap gap;
   int kind;     // Kind
@@ -550,8 +601,17 @@ struct Target {
   bool scroll;
   bool loose;   // a tree, a forest, a building or a bulk source
   bool outer;   // a scroll past the reach of the pick, in its longer reach
-  bool last;    // a signpost that the point is not in (SignOut)
+  bool last;    // a signpost that the point is not in (SignOut), or an
+                // object that only a script watches (ScriptOut)
+  bool script;  // an object that only a script watches (ScriptPress)
 };
+
+// An object that only a script watches, and that the point is not in, is no
+// near object. It does not stop the wide pick, it does not turn the grab from
+// a distance off, and it gives way to a target of the aim.
+inline bool ScriptOut(bool script, float gap, float touch) {
+  return script && !(gap <= touch);
+}
 
 // A SIGNPOST COMES LAST AT THE HAND (hand_sign_last=1). A signpost is a scroll
 // of the kind "did you know". It stands beside the things that it tells
@@ -603,7 +663,7 @@ inline int TargetRule(const Target& t, float touch) {
   const bool touched = t.gap.gap <= touch;
   if (touched && !t.loose) return 1;
   if (t.scroll) return t.outer ? 5 : 2;
-  return touched ? 3 : 4;
+  return touched && !t.script ? 3 : 4;
 }
 
 inline int SizeClass(float size) {
@@ -615,6 +675,7 @@ inline bool BeatsTarget(const Target& a, const Target& b, float touch,
                         float eps) {
   const int a_rule = TargetRule(a, touch), b_rule = TargetRule(b, touch);
   if (a_rule != b_rule) return a_rule < b_rule;
+  if (a_rule == 4 && a.script != b.script) return b.script;
   if (a_rule == 1 || a_rule == 3) {
     const int a_class = SizeClass(a.size), b_class = SizeClass(b.size);
     if (a_class != b_class) return a_class < b_class;
@@ -840,9 +901,10 @@ inline float CmToUnits(float cm, float units_per_meter) {
 // THE WAITS OF A FETCH FROM A DISTANCE, in milliseconds of real time, so a
 // fetch does the same thing at each frame rate.
 //
-// A FAR TOUCH. A scroll that the aim ray selects takes one press of the grip,
-// with no pull. The press stays down for kTouchMs, and for two frames at the
-// least, so a step of the interface reads it. Then the far grab lets it go.
+// A FAR TOUCH. A scroll, or an object that only a script watches, takes one
+// press of the grip from the aim ray, with no pull. The press stays down for
+// kTouchMs, and for two frames at the least, so a step of the interface reads
+// it. Then the far grab lets it go.
 const int kTouchMs = 130;
 inline bool TouchOver(double down_ms, unsigned long long frames) {
   return down_ms >= kTouchMs && frames >= 2;

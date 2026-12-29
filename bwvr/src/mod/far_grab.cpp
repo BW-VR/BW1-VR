@@ -28,7 +28,9 @@
 // A SCROLL is a target too: the far touch. It needs no pull: the grip that
 // closes on it goes to the game as a press with the scroll in the pick
 // record, and the game taps the scroll, as it does for a press at the Hand's
-// point. After near_math::kTouchMs the far grab lets the press go.
+// point. After near_math::kTouchMs the far grab lets the press go. An object
+// that only a script watches (ScriptClickObject in hand_direct.cpp) takes the
+// same far touch.
 //
 // THE PLAYER'S OWN CREATURE is a target of its own kind (docs/creature.md,
 // "The leash from a distance" and "The stay"). It needs no pull and it does
@@ -265,8 +267,8 @@ void EnterFetch() {
   g_state = kFetch;
   g_fetch_frame = g_f.frame;
   g_fetch_time = g_f.now;
-  // A bulk source and a scroll do not come to the Hand, so they have no pull
-  // and no glide.
+  // A bulk source and the object of a far touch do not come to the Hand, so
+  // they have no pull and no glide.
   if (!g_pick.bulk && !g_pick.touch) {
     ++g_pulls;
     ArmGlide();
@@ -571,13 +573,13 @@ void FarGrabFrame(const FarFrame& f) {
       if (!f.usable) {
         Cancel("the controller does not place the Hand");
       } else if (g_pick.touch) {
-        // THE FAR TOUCH: the press is out, and the game tapped the scroll on
-        // its first step. The press goes up now, and the grip stays held back
+        // THE FAR TOUCH: the press is out, and the game had it on its first
+        // step. The press goes up now, and the grip stays held back
         // until it opens.
         if (near_math::TouchOver(fetch_ms, f.frame - g_fetch_frame)) {
           ++g_far_touches;
           if (LogRoom()) {
-            ModLog("far grab    : the press on the scroll %p was down for "
+            ModLog("far grab    : the press on the target %p was down for "
                    "%.0f ms (%llu frames), so the game had it. The far touch "
                    "is over, frame %llu", g_pick.object, fetch_ms,
                    f.frame - g_fetch_frame, f.frame);
@@ -700,6 +702,8 @@ void FarGrabSelect(const FarPick& pick) {
              pick.leash != 0 ? ", your Creature: the grip changes the leash"
              : pick.bulk ? ", a bulk source"
              : pick.sign ? ", a signpost: the grip activates it"
+             : pick.script ? ", which only a script watches: the grip clicks "
+                             "it"
              : pick.touch ? ", a scroll: the grip activates it"
              : pick.forest ? ", a forest: the fetch gives a tree" : "",
              pick.te, pick.hand_m,
@@ -955,10 +959,10 @@ bool FarGrabPumpGrip(bool grip, bool ok, bool hand) {
       return true;
     }
     if (g_pick.bulk || g_pick.touch) {
-      // A BULK SOURCE needs no pull: the closed grip collects. A SCROLL needs
-      // none: the closed grip activates it. The object goes in the pick
-      // record for kPullFrames frames, and then the grip goes to the game as
-      // a press.
+      // A BULK SOURCE needs no pull: the closed grip collects. A FAR TOUCH
+      // needs none: the closed grip activates the target. The object goes in
+      // the pick record for kPullFrames frames, and then the grip goes to the
+      // game as a press.
       g_state = kPull;
       g_pull_wait = kPullFrames;
       g_pull_frame = g_f.frame;
@@ -968,7 +972,9 @@ bool FarGrabPumpGrip(bool grip, bool ok, bool hand) {
       if (LogRoom()) {
         ModLog("far grab    : the grip closed on the %s %p (%s), %.2f m of "
                "the room from the Hand. The %s starts with no pull, frame "
-               "%llu", g_pick.touch ? "scroll" : "bulk source", g_pick.object,
+               "%llu", g_pick.script ? "object of a script"
+                       : g_pick.touch ? "scroll" : "bulk source",
+               g_pick.object,
                g_pick.name != nullptr ? g_pick.name : "unknown", g_pick.hand_m,
                g_pick.touch ? "far touch" : "take", g_f.frame);
       }
@@ -1056,7 +1062,7 @@ void FarGrabReport() {
   }
   ModLog("far grab    : %llu targets, %llu locks, %llu pulls, %llu fetches "
          "done (%llu trees from a forest), %llu glides, %llu takes from a "
-         "bulk source, %llu far touches of a scroll, %llu leash clicks on "
+         "bulk source, %llu far touches, %llu leash clicks on "
          "the Creature, %llu stays of the Creature, %llu cancelled, %llu "
          "grips refused outside the influence, %llu frames of fetch",
          g_targets, g_locks, g_pulls, g_fetches, g_forest_trees, g_glides,

@@ -627,6 +627,98 @@ inline void OneTargetChecks() {
             "each order of a signpost, a miracle, the Creature, a tree that "
             "the point is in and a far scroll gives the tree", first, 3);
     }
+    // AN OBJECT THAT ONLY A SCRIPT WATCHES (script_click).
+    {
+      Check(ScriptPress(true, true, true, true),
+            "an object with the flag and a valid tap takes a click for the "
+            "scripts", 1, 1);
+      Check(!ScriptPress(false, true, true, true) &&
+                !ScriptPress(true, false, true, true) &&
+                !ScriptPress(true, true, false, true),
+            "not while it is not available, with no valid tap, or with no "
+            "flag", 0, 0);
+      Check(!ScriptPress(true, true, true, false),
+            "script_click=0: it is no target", 0, 0);
+      const Target bell_in = {{0.0f, 5.0f}, kTap, 6.0f, false, true,
+                              false,        false, true};
+      Target bell_near = {{2.0f, 7.0f}, kTap, 6.0f, false, true,
+                          false,        false, true};
+      bell_near.last = ScriptOut(true, bell_near.gap.gap, touch);
+      Check(bell_near.last && !ScriptOut(true, 0.0f, touch) &&
+                !ScriptOut(false, 2.0f, touch),
+            "it comes last while the point is not in it, and a house does "
+            "not", 1, 1);
+      Check(TargetRule(bell_in, touch) == 4 &&
+                TargetRule(bell_near, touch) == 6,
+            "its rule is 4 with the point in it and 6 beside it",
+            TargetRule(bell_in, touch), 4);
+      const Target rock_away = {{3.5f, 4.0f}, kHold, 0.6f, false, false};
+      const Target oak_away = {{3.9f, 12.0f}, kHold, 10.0f, false, true};
+      Check(BeatsTarget(tree, bell_in, touch, eps) &&
+                BeatsTarget(villager_in, bell_in, touch, eps) &&
+                BeatsTarget(rock_away, bell_in, touch, eps) &&
+                BeatsTarget(oak_away, bell_in, touch, eps) &&
+                !BeatsTarget(bell_in, rock_away, touch, eps) &&
+                !BeatsTarget(bell_in, oak_away, touch, eps),
+            "each object in the reach that the Hand can hold wins over it, "
+            "also with the point in it", 1, 1);
+      Check(BeatsTarget(rock_away, bell_near, touch, eps) &&
+                BeatsTarget(bell_in, bell_near, touch, eps),
+            "beside it, a rock 3.5 cm away wins, and the one that the point "
+            "is in wins over one that it is not in", 1, 1);
+      Target scroll_outer = {{8.0f, 10.0f}, kTap, 2.5f, true, false};
+      scroll_outer.outer = true;
+      Check(BeatsTarget(bell_in, scroll_outer, touch, eps) &&
+                BeatsTarget(scroll_away, bell_in, touch, eps),
+            "it wins over a scroll 8 cm away, and a scroll 3 cm away wins "
+            "over it", 1, 1);
+      Check(!StopsFar(bell_near.last, false) &&
+                SignGivesWay(bell_near.last, true) &&
+                !SignGivesWay(bell_near.last, false),
+            "beside it the far grab stays on, and it gives way to a far "
+            "target", 1, 1);
+      // Each order of the candidates gives the same target.
+      const Target with_bell[6] = {bell_in,      bell_near, rock_away,
+                                   scroll_outer, house,     oak_away};
+      int order[6] = {0, 1, 2, 3, 4, 5};
+      int first = -1;
+      bool same = true;
+      do {
+        int best = order[0];
+        for (int i = 1; i < 6; ++i) {
+          if (BeatsTarget(with_bell[order[i]], with_bell[best], touch, eps)) {
+            best = order[i];
+          }
+        }
+        if (first < 0) first = best;
+        if (best != first) same = false;
+      } while (std::next_permutation(order, order + 6));
+      Check(same && first == 4,
+            "each of the 720 orders with such objects gives the house that "
+            "the point touches", first, 4);
+      // ONE PRESS IS ONE CLICK.
+      ClickGuard guard = {};
+      Check(!guard.Step(false) && !guard.Step(true) && !guard.Step(false),
+            "the release of each other press goes to the game", 0, 0);
+      guard.Press();
+      Check(!guard.Step(false) && !guard.Step(false),
+            "while the grip is closed each step goes to the game", 0, 0);
+      Check(guard.Step(true) && guard.Step(true),
+            "the release is not for the scripts, for each step that has its "
+            "bit", 1, 1);
+      Check(!guard.Step(false) && !guard.pending && !guard.Step(true),
+            "after it the guard is over, and the next release goes to the "
+            "game", 0, 0);
+      guard.Press();
+      guard.Drop();
+      Check(!guard.Step(true),
+            "a press on a different object ends the guard", 0, 0);
+      guard.Press();
+      guard.Step(true);
+      guard.Press();
+      Check(!guard.Step(false) && guard.Step(true),
+            "a second press on it has its own release", 1, 1);
+    }
     // The order is the same for each order of the candidates: with the best
     // of each of the 720 orders of 6 bodies.
     const Target set[6] = {tree, scroll_away, villager_in, villager_away,

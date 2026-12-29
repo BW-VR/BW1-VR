@@ -453,6 +453,7 @@ grip acts on (`PressKind`):
 | hold | `Holdable`: the tests of `PlaceObjectInMagicHand` | The pick up |
 | take | `TakeValid`: slot `0x6CC` gives 1 | The bulk take |
 | tap | `Tappable`: slot `0x740` (`InterfaceValidToTap`) gives 1, slot `0x180` gives 0, and the object is interactable | The game's tap |
+| tap, for a script | `ScriptClickObject` (`script_click=1`): slot `0x740` gives 1, slot `0x180` gives 1, and the object is interactable | A click that only the scripts see, with no tap. See [village.md](village.md), "An object that only a script watches" |
 | Creature | slot `0x34` (`IsCreature`) | Not a choice of `Choose`. See "One target" |
 
 **The body** of an object is an upright cylinder (`BodyGap` in
@@ -606,6 +607,12 @@ sees.
 
    With `hand_sign_last=0` a signpost is a scroll of the rules 2 and 5.
 
+**An object that only a script watches** (`script_click=1`, see
+[village.md](village.md)) takes no grip from an object that the Hand can hold.
+When the point touches it, it comes under rule 4, after each other body of
+that rule. When the point does not touch it, it comes under rule 6, as a
+signpost does (`near_math::ScriptOut`).
+
 A loose body that the point is not in keeps its rule 4, and it gives way to
 the aim as a signpost of rule 6 does (`far_grab_beside_loose=1`,
 `near_math::LooseOut`): while the aim has a far target, it is no target at
@@ -647,7 +654,7 @@ the game's hand mode, which is one frame late:
 | What a press does | Look |
 | --- | --- |
 | The grip picks up, or takes from a pile | gold, bright, 1.7 cm |
-| The grip activates: a scroll, a house, the Creature, a bubble, a leash | a paler gold, 1.5 cm |
+| The grip activates: a scroll, a house, an object that only a script watches, the Creature, a bubble, a leash | a paler gold, 1.5 cm |
 | No target, a target that the influence stops, or an object in the Hand | no glow |
 
 The game gives hand mode `0x12` also for the Temple and for an object outside
@@ -661,7 +668,7 @@ green look. See [hand-model.md](hand-model.md) for the model of the glow.
 
 The grab from a distance is off while an object that a press acts on is near
 the Hand's point. The objects are the four kinds of the table above, and the
-Creature. Two kinds of body are not such an object, so the aim keeps its far
+Creature. Three kinds of body are not such an object, so the aim keeps its far
 target with the Hand's point beside them:
 
 - A signpost that the Hand's point is not in (`hand_sign_last=1`, rule 6 of
@@ -673,6 +680,7 @@ target with the Hand's point beside them:
   at the Hand only while the aim has no far target (see "The rule of the
   choice"). A loose body that the point is in turns the grab from a distance
   off.
+- An object that only a script watches and that the Hand's point is not in.
 
 An object to hold, the Creature and a scroll of a quest stay near objects.
 `Choose` keeps the smallest gap of the near objects (`near_math::StopsFar`,
@@ -856,6 +864,7 @@ return address in `fn_005D5E40`.
 | `fish_school` | 1 | 1 puts the target of a fish farm on its fish: the middle of the drawn fish, with a body 2 units past the fish, and a farm in reach is a candidate also when the draw filled the list ("The fish in the sea"). 0 puts the target at the point of the farm with a body of 5 units, and a farm is a candidate only while the list has room |
 | `hand_glow_idle` | 0 | 1 draws the glow also with no target and while the Hand holds an object |
 | `leash_at_palm` | 1 | 1 ends the rope of the leash at the palm of the mod's hand |
+| `script_click` | 1 | 1 makes an object that only a script watches a target of the grip and of the far touch ([village.md](village.md)). 0: it is no target |
 
 The keys are read from `bwvr.ini`. They are not in the launcher.
 
@@ -877,6 +886,18 @@ Test keys for the desktop runs only:
   target. `crown` puts the Hand's point on the axis of the nearest tree at 80
   percent of its height. `palm` moves the hand across the view, so that the land
   behind the palm goes onto the base of the tree nearest to it.
+  `locked` puts the Hand's point 0.5 units over the point of the object of
+  `test_script_lock`.
+- `test_script_lock`: makes an object that only a script watches
+  ([village.md](village.md)) from a plain object. 1 takes the house (`Abode`)
+  that is nearest to the Hand's point, and 2 the nearest rock that a press
+  taps. The first word `locked` or `aimfar` of the run sets the flag of
+  `SET_ID_PICKUPABLE` 0, one time and only in the memory of the game. The
+  default is 0. The log then has the clicked object of the scripts after each
+  press and each release.
+- `far_test_script=1`: only an object that only a script watches is a far
+  target, and `aimfar` aims at the middle of the object of
+  `test_script_lock`.
 - `near_test_flips`: a list of frames with commas. `near_rule` starts at 1 and
   changes between 1 and 2 at each frame of the list, so one run shows both
   rules at the same places.
@@ -1680,6 +1701,8 @@ nothing from it.
   pull and no press of the game (`near_math::LeashClick`, `stay_math::Step`,
   the keys `far_leash` and `creature_hold_stay`, see
   [creature.md](creature.md)).
+- An object that only a script watches (`ScriptClickObject`): the far touch
+  too, with no rank and no bias.
 - No other object that a press taps. Else the aim would knock on each house that
   it crosses, and a press on the entrance of the Temple from 2 m would take the
   player into the Temple [I].
@@ -2091,8 +2114,11 @@ A scroll scores 3 degrees better than its angle (`kTouchBiasDeg`,
 A signpost of the last rank does not (see "The cone and the choice").
 `far_touch=0` turns the far touch off.
 
-`FarDraw` (`far_grab.h`) has the fields `touch` (the target is a scroll, and the
-grip activates it) and `bulk` for the hint card, so the card can say "Activate"
+An object that only a script watches takes the same far touch, with no bias.
+The press is a click for the scripts, and the game sends no tap.
+
+`FarDraw` (`far_grab.h`) has the fields `touch` (the target takes the far touch,
+and the grip activates it) and `bulk` for the hint card, so the card can say "Activate"
 in place of "Pull to fetch". `HandDirectPressKind()` gives what the grip does at
 the Hand's point (nothing, hold, take, tap or the Creature).
 

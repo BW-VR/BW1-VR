@@ -206,6 +206,13 @@ These items come before the other work.
   lightning of a storm. No run had a real lightning. Not known: whether the
   flash of that session was a light on the land. The log line of
   the flash is in `headset-checks.md`, "Play as normal and send the log".
+- **B44. A click on an object with no valid tap.** The plain game counts a
+  right click on each object of the pick record at the release of the button.
+  Some scripts wait for a click on an object that has no valid tap: the Pied
+  Piper and the hidden phone boxes. The mod gives such an object no target, so
+  a grip does not click it. A hook on `GScript::GameThingClicked`
+  `0x0070AEB0` can tell which object a script asks about (`village.md`, "An
+  object that only a script watches").
 
 ### Changes to the controls
 
@@ -795,6 +802,11 @@ game as it is.
       at the Hand: `village_run.ps1 -Kind aimsign`. The word `aimfar` does
       not find the silver scroll at the door, because the draw gives scrolls
       a list of their own.
+    - A press on an object that only a script watches (`script_click`):
+      `village_run.ps1 -Kind scriptclick` and `-Kind farscript`, each with
+      the key at 1 and at 0. Then the bells of Land 4 and the singing stones
+      of Land 1 (`village.md`, "An object that only a script watches"). The
+      stones and the bells need a recipe.
     - The grip on the Creature at 12 to 15 cm: `creature_recipe.ps1 -Kind
       wide` has grips at 9.7 and 11.1 cm only (the steps `slap` and the
       pull). Needs a step to that distance.

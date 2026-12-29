@@ -241,6 +241,8 @@ int HandDirectNearRuleValue();
 void HandDirectNearRuleChange(const char* by);
 int HandDirectScrollDrawValue();
 void HandDirectScrollDrawChange(const char* by);
+int HandDirectScriptClickValue();
+void HandDirectScriptClickChange(const char* by);
 int HandDirectScriptPlayerValue();
 void HandDirectScriptPlayerChange(const char* by);
 int HandDirectPalmPointValue();
@@ -801,6 +803,9 @@ const Switch kSwitches[] = {
      HandDirectGlowIdleValue, HandDirectGlowIdleChange, L"off|on"},
     {kGroupHand, L"Scroll draw", L"Each drawn scroll is a target",
      "scroll_draw", HandDirectScrollDrawValue, HandDirectScrollDrawChange,
+     L"off|on"},
+    {kGroupHand, L"Script click", L"Press on an object of a script",
+     "script_click", HandDirectScriptClickValue, HandDirectScriptClickChange,
      L"off|on"},
     {kGroupHand, L"Press guard", L"Guard of the first 300 ms",
      "grip_press_guard", ControllersPressGuardValue,
@@ -1430,6 +1435,9 @@ const wchar_t* const kTips[] = {
     // Scroll draw
     L"On: each scroll that the game draws is a target, with the ball of its "
     L"draw. Off: only what the pick of the game offers.",
+    // Script click
+    L"On: an object that a script waits for, such as a bell of a quest, is a "
+    L"target of the grip. Off: it is no target.",
     // Press guard
     L"On: in the first 300 ms of a press, before the Hand holds the object, a "
     L"closed grip opens only below 35 percent. Off: it can open at any time.",

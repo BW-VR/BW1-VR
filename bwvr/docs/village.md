@@ -22,6 +22,9 @@ the Temple).
 - A scroll of a challenge is not active until the first click. The mod finds
   each scroll from the game's draw call and treats a press on it as a click
   for the scripts.
+- A script can wait for a click on an object that the Hand cannot pick up: the
+  bells of a quest in Land 4, the stones that sing. The mod gives such an
+  object a press of the grip (`script_click=1`).
 - The totem of the Village Centre follows the real hand one to one. The mod
   gives the game the screen rows that make its own math do that. After the
   release the pole stays where the hand let it go.
@@ -81,8 +84,10 @@ halo, and a press with the pick record empty.
 - `GAME_THING_CLICKED` (`GScript::GameThingClicked` `0x0070AEB0`, native 16)
   compares its object with the clicked object of the interface
   (`GInterface+0x45C`, with the game turn at `+0x468`).
-- `fn_005D36D0` writes that record. Only `fn_005D3930` (thiscall on
-  `GInterface`, one `Object*`, `ret 4`) calls it, before each test of a tap.
+- `fn_005D36D0` writes that record. `fn_005D3930` (thiscall on `GInterface`,
+  one `Object*`, `ret 4`) calls it before each test of a tap. `fn_005D3700`
+  calls it at the release of the Action button (see "An object that only a
+  script watches"), and so does `GScript::GameThingClicked`.
 - The game calls `fn_005D3930` from three places: the right press on an
   object that it can tap, hold or leash (`fn_005D1740`, `0x005D1833`), and
   two places of the interface step for a press that ended within 225 ms with
@@ -270,6 +275,89 @@ desktop run can prove are in `roadmap.md`, R12.
 - The start value of `NotifyDistance` was not read in a run. If it is more
   than 0, the advisor speaks of a scroll only with the game's camera near
   it. In the God view that camera is 400 units from the player.
+
+## An object that only a script watches
+
+### What the game does [V]
+
+- The script word `SET_ID_PICKUPABLE` with 0 sets bit `0x2000` of the word at
+  `Object+0x24`. `IsCannotBePickedUp` (slot `0x180`) then gives 1.
+- The right press `FUN_005D1330` tests that slot for a take (`0x005D13CE`) and
+  for a pick up (`0x005D14FA`). The branch of a tap (`0x005D1504`) tests only
+  `InterfaceValidToTap` (slot `0x740`). It goes through `fn_005D1740` to
+  `fn_005D3930`, which writes the clicked object of the scripts
+  (`GInterface+0x45C`). Then `fn_005D38A0` finds the flag (`0x005D38EA`) and
+  sends no tap (packet `0x20`).
+- So a press on such an object is a click for the scripts, with no tap. The
+  click has no test of the influence before it. With the leash on the Hand,
+  `fn_005D3930` can also tie it to the object, as at a house.
+- `fn_005D3700` (thiscall on `GInterface`, no arguments) runs on each step of
+  the interface. At the release of the Action button, with an empty Hand, no
+  action and no pause, it writes the object of the pick record (`+0x400`) as
+  the clicked object again. With no object in the record it takes the clicked
+  object away and records the land point.
+
+**Which objects have the flag.** Three things set it: `GScript::SetPickupable`,
+the puzzle game (its objects have no tap that is valid), and the load of a
+saved game. No object of a map has it by itself. These objects of
+`challenge.chl` have the flag and a class that takes a tap:
+
+| Object | Class | The script that waits |
+| --- | --- | --- |
+| The five bell towers of `Land4Puzzle`, Land 4 | `Totem` | `SeeWhichTowerClickedOn` |
+| The singing stones of Land 1 | `Rock` | `CheckSingingCircleClicked`, also while the challenge does not run |
+| The singing stones of Land 2 | `Rock` | `CheckForTap`, also while the challenge does not run |
+| The house of the lesson of the leash, and a rock of the sculptor for a time | `Abode`, `Rock` | None |
+
+### What the mod does
+
+**The target.** `near_math::ScriptPress` says yes for an object that is
+available (slot `0x190`), that has a valid tap and that has the flag. Such an
+object is a target of the kind tap: the same glow, the same halo, the same
+pulse and the word "Activate" on the hint card. The rule asks for no script,
+because nearly each object with the flag and a valid tap is the instrument of
+a script. It needs `near_rule=2`.
+
+**The press** goes the game's own way through `FUN_005D1330`. The mod sends no
+click and no tap of its own.
+
+**The order.** Each object in the reach that the Hand can hold comes before
+such an object. When the Hand's point is not in it, it comes last, as a
+signpost does, and it does not turn the far grab off (`grab.md`, "The rule of
+the choice").
+
+**The far touch** takes such an object too, at each distance of the aim and
+also outside the influence. For the choice of the far target it has the body of
+its class, no rank and no bias.
+
+**One press is one click.** A closed grip is longer than the click of a mouse.
+The scripts of the bells and of the stones ask again at once, so the release
+would be a second click on the same bell. The press of a far touch goes up
+after 130 ms with no object in the pick record, and that release would take the
+click away before a slow script reads it. So a hook on `fn_005D3700` leaves
+out the release that belongs to such a press (`near_math::ClickGuard`). Each
+other release goes to the game.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `script_click` | 1 | 1: an object that only a script watches is a target of the grip and of the far touch. 0: it is no target. The switch "Script click" of the debug page changes it in play |
+
+### The log, the tests and the limits
+
+- Tag `script click`: `script_click` at the start. For each press on such an
+  object, and for its release: the object, its class, the clicked object at
+  `GInterface+0x45C` and the game turn of the click. Each report window has
+  the count of the presses and of the releases that were left out.
+- The math test covers `ScriptPress`, `ScriptOut`, `ClickGuard` and the place
+  of such an object in the order.
+- The test key `test_script_lock` makes such an object in a desktop run
+  (`grab.md`, "The log of the pick"). `village_run.ps1 -Kind scriptclick` is
+  the press at the Hand, and `-Kind farscript` is the far touch.
+- Not run: the two recipes, the bells of Land 4 and the singing stones.
+- Known limit: the release of `fn_005D3700` also counts for an object with no
+  valid tap. Some scripts wait for a click on such an object, for example the
+  Pied Piper and the hidden phone boxes. The mod gives these objects no
+  target, so a grip does not click them.
 
 ## The village with the real hand
 

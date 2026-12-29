@@ -45,7 +45,7 @@
 # throwlive, throwhouse, throwhouselow, throwpile, probe, workshop, site, build, scaffold,
 # turn, fartake, fartotem, choice, look, book, bookhand, bookcross, unlock, allbook, bookring, orbsave, controls, rayover, walk, wall,
 # housestop, headhouse, pinch, small,
-# aimsign, aimmiracle, aimpast, tglow, tooltip) have a comment at their steps
+# aimsign, aimmiracle, aimpast, tglow, tooltip, scriptclick, farscript) have a comment at their steps
 # below.
 param(
     [Parameter(Mandatory = $true)][string]$Name,
@@ -573,6 +573,43 @@ if ($Kind -eq 'totem') {
     $height = $(if ($Kind -eq 'throwhouselow') { '300' } else { '1100' })
     $keys = "fake_head_pitch=-25;$keys;far_test_aim_class=3;seek_step_cm=20;" +
             "seek_go=1810.8,2680.1;seek_feel=house,$height,$gap|house,50,2;throw_log=1"
+} elseif ($Kind -eq 'scriptclick') {
+    # A press on an object that only a script watches (bwvr/docs/village.md,
+    # "An object that only a script watches"). The God view goes before a
+    # house of the test save "temple". The word "seek" (the place "locked")
+    # sets the flag of SET_ID_PICKUPABLE 0 on the house nearest to the Hand,
+    # in the memory of the game only (test_script_lock=1), and puts the
+    # Hand's point in it. The grip closes for 24 frames, two times. The lines
+    # "script click" have the clicked object of the scripts after each press
+    # and after each release: the locked house. With -Set "script_click=0" it
+    # is a different object or nothing. -Set "test_script_lock=2" takes the
+    # nearest rock that a press taps. Give it
+    # -Set "backend=dxwrapper\ddraw.dll" for eye pictures of the halo.
+    if ($Plan -eq '') { $Plan = 'gostore,go,locked' }
+    if ($Census -eq '') { $Census = '890' }
+    if ($Seconds -eq 0) { $Seconds = 60 }
+    if ($Steps -eq '') {
+        $Steps = $pre + 'seek@920+1 seek@960+1 point@1000+1 seek@1040+1 shot@1070+1 grip@1100+24 shot@1110+1 ' +
+                 'grip@1200+24 shot@1210+1 shot@1300+1'
+    }
+    $keys = "fake_head_pitch=-25;$keys;far_grab=0;test_script_lock=1;seek_go=1810.8,2680.1"
+} elseif ($Kind -eq 'farscript') {
+    # The same from a distance: the far touch. The hand goes to the height of
+    # the head, and the word "aimfar" locks the nearest house in the view that
+    # is 17 cm of the room or more from the Hand, and aims at its middle. Only
+    # such an object is a far target (far_test_script=1). The grip closes for
+    # 30 frames, and the far grab presses for 130 ms. With
+    # -Set "script_click=0" the aim has no target, and the clicked object is
+    # not the house.
+    if ($Plan -eq '') { $Plan = 'gostore,go' }
+    if ($Census -eq '') { $Census = '890' }
+    if ($Seconds -eq 0) { $Seconds = 60 }
+    $points = '0,-30,60 0,0,45'
+    if ($Steps -eq '') {
+        $Steps = $pre + 'seek@920+1 seek@960+1 point@1000+1 aimfar@1040+1 aimfar@1060+1 shot@1090+1 grip@1100+30 ' +
+                 'shot@1110+1 aimfar@1180+1 grip@1210+30 shot@1300+1'
+    }
+    $keys = "fake_head_pitch=-25;$keys;test_script_lock=1;far_test_script=1;seek_go=1810.8,2680.1"
 } elseif ($Kind -eq 'throwpile') {
     # Wood thrown into the pile of the Village Store. The grip takes wood
     # from the pile and opens (the bundle stays in the Hand), as in -Kind
@@ -1075,6 +1112,9 @@ if ($Kind -eq 'allbook') {
 if ($Kind -eq 'book') {
     $pattern = '^spell book   :|^book bubble  :|^village      : (test key|the pool|the miracle icon)|^miracle      : (?!miracle_).*(active in the Hand|left the Hand|takes)|' +
                '^controllers  : (the fake x|the word book|the first face button)|^haptics      : (cast|refused)|^hand         : state'
+}
+if ($Kind -in 'scriptclick', 'farscript') {
+    $pattern = '^script click :|^hand press   : the grip|^hand pick    : (seek (plan|census)|the target is|no target)|^far grab    : (target|aimfar|the grip|the press|off|on again)'
 }
 # The hint cards of this hand go in the list: the left hand for the page
 # Controls, which moves the jobs of the left controller.

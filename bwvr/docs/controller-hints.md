@@ -735,7 +735,7 @@ once a frame, and the first match counts, in this order:
 | The totem of the Village Centre or a miracle icon of a Worship Site | `VillageHint` (`village.cpp`) | The lines of `village.cpp`. They stay while the Hand is there. |
 | The door of the Temple or a leash post, on the land | `TempleLandHint` (`temple.cpp`) | The lines of `temple.cpp` |
 | The trigger is held with the arc of a Creature command | `CreatureCommandHint`, aim | Trigger: "Release to send" |
-| A far target that the Hand can take | `FarGrabDrawState`, active and valid | Grip: "Pull to fetch". "Activate" for a scroll, "Hold to collect" for a bulk source, "Hold, then move up or down" for the totem of a Village Centre. For the player's own Creature: "Put the leash on", "Take the leash off" or "Take the leash back", and with `creature_hold_stay=1` a second line, Grip hold: "Make it stay". While the grip holds the Creature in a stay, the one line is Grip: "Open to let it go". With the leash on, the trigger lines of a command target are added. |
+| A far target that the Hand can take | `FarGrabDrawState`, active and valid | Grip: "Pull to fetch". "Activate" for a scroll and for an object that only a script watches (`village.md`), "Hold to collect" for a bulk source, "Hold, then move up or down" for the totem of a Village Centre. For the player's own Creature: "Put the leash on", "Take the leash off" or "Take the leash back", and with `creature_hold_stay=1` a second line, Grip hold: "Make it stay". While the grip holds the Creature in a stay, the one line is Grip: "Open to let it go". With the leash on, the trigger lines of a command target are added. |
 | An object under the aim that the Creature can act on, with the leash on | `CreatureCommandHint`, object | Trigger: "Send the Creature". Trigger x2: "Tie the leash", when the leash can go on it. |
 | The player's own Creature under the aim, with the leash on | `CreatureCommandHint`, Creature | Trigger: "Take the leash off" |
 | A leash tied to an object, with the aim on that object or on the Creature | `CreatureCommandHint`, tied | Trigger: "Take the leash back". Trigger x2 when the aim is on the object. |
@@ -1244,8 +1244,8 @@ The mod then counts nothing and writes no file.
 
 The other lines always show: the hints of the game (the "Help Options" of the
 game control them), the lines of a miracle, of the Village and of the Temple,
-the lines of the leash and of the stay, "Activate" at a scroll, "Stroke or
-slap", "Select" in a dialog box, "Game menu" (it shows only the first time in
+the lines of the leash and of the stay, "Activate" at a scroll or at an object
+that only a script watches, "Stroke or slap", "Select" in a dialog box, "Game menu" (it shows only the first time in
 a session), "Jump" with `teleport=0`, the lines of a forest, and "Trigger Move
 the land" in the old immersive view.
 

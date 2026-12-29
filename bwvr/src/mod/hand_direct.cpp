@@ -774,6 +774,17 @@ bool g_scroll_click = true;
 bool g_choice_click = false;
 bool g_click_press = false;
 uint64_t g_scroll_clicks = 0;
+// script_click: an object that only a script watches is a target of the grip
+// (ScriptClickObject). The guard makes one click of one press
+// (near_math::ClickGuard). g_click_say: the next release writes the clicked
+// object of the scripts in the log. g_test_lock: the object that the test key
+// test_script_lock locked.
+bool g_script_click = true;
+near_math::ClickGuard g_click_guard = {};
+bool g_click_say = false;
+uint64_t g_script_clicks = 0;
+uint64_t g_script_guards = 0;
+void* g_test_lock = nullptr;
 // The report: the most scrolls of one frame, the scrolls that only the draw
 // gave to the list, and the largest difference between the two eye passes.
 int g_scroll_most = 0;
@@ -1632,7 +1643,9 @@ int SeekOther() {
 // far_test_forest=1 (the answer 1): only a forest is a far target, and the
 // word "aimfar" aims at one. far_test_scroll=1 (the answer 2): the same for a
 // scroll. far_test_creature=1 (3): the same for the player's Creature.
-// far_test_tree=1 (4): the same for a tree. 0 with no such key.
+// far_test_tree=1 (4): the same for a tree. far_test_script=1 (5): the same
+// for an object that only a script watches (ScriptClickObject). 0 with no such
+// key.
 int FarTestOnly() {
   static int value = -1;
   if (value < 0) {
@@ -1640,7 +1653,8 @@ int FarTestOnly() {
             : TestKey("far_test_scroll") != 0 ? 2
             : TestKey("far_test_creature") != 0 ? 3
             : TestKey("far_test_tree") != 0 ? 4
-                                            : 0;
+            : TestKey("far_test_script") != 0 ? 5
+                                              : 0;
   }
   return value;
 }
@@ -3491,6 +3505,41 @@ bool ClickScroll(void* object) {
          near_math::kScrollPressClick;
 }
 
+// AN OBJECT THAT ONLY A SCRIPT WATCHES (docs/village.md, "An object that only a
+// script watches"). A script can set the flag that stops a pick up
+// (SET_ID_PICKUPABLE 0, bit 0x20 of the byte at Object+0x25, read by slot
+// 0x180), and wait for a click on the object (GAME_THING_CLICKED or
+// GET_OBJECT_CLICKED). The right press FUN_005D1330 does not test the flag for
+// its tap branch (0x005D1504). So the press records the clicked object
+// (fn_005D3930), and only the send of the tap stops at the flag (0x005D38EA).
+// Each scroll is out here, because ClickScroll has it.
+//
+// The rule asks for no script. Only a script, a puzzle of the game and the
+// load of a saved game set the flag, and the objects of a puzzle have no tap
+// that is valid. So nearly each object with the flag and a valid tap is the
+// instrument of a script.
+bool ScriptClickObject(void* object, void* status) {
+  if (!g_script_click || !g_one_target || object == nullptr ||
+      status == nullptr) {
+    return false;
+  }
+  const uint8_t* bytes = static_cast<const uint8_t*>(object);
+  if ((bytes[kObjectFlags] & 0x04) != 0) return false;
+  void** table = VTable(object);
+  // The flag comes first: nearly each object of the draw stops here.
+  if (reinterpret_cast<VirtualIntFn>(table[kIsCannotBePickedUp / 4])(
+          object, nullptr) == 0) {
+    return false;
+  }
+  if (IsCreatureObject(object) || IsScrollObject(object)) return false;
+  return near_math::ScriptPress(
+      reinterpret_cast<VirtualIntFn>(table[kIsInteractable / 4])(
+          object, nullptr) != 0,
+      reinterpret_cast<VirtualIntArgFn>(table[kInterfaceValidToTap / 4])(
+          object, nullptr, status) == 1,
+      true, g_script_click);
+}
+
 int PressKind(void* object, void* status) {
   if (g_one_target && IsCreatureObject(object)) return near_math::kCreature;
   // The object that holds a tied leash is no target of the grip.
@@ -3506,6 +3555,7 @@ int PressKind(void* object, void* status) {
   if (IsCreatureObject(object)) return near_math::kCreature;
   if (Tappable(object, status)) return near_math::kTap;
   if (ClickScroll(object)) return near_math::kTap;
+  if (ScriptClickObject(object, status)) return near_math::kTap;
   return near_math::kNone;
 }
 
@@ -3983,6 +4033,20 @@ void HandDirectScrollDrawChange(const char* by) {
 }
 int HandDirectScrollDrawValue() {
   return g_installed ? (g_scroll_draw ? 1 : 0) : kDebugCannot;
+}
+
+// The debug page: script_click goes between 1 and 0.
+void HandDirectScriptClickChange(const char* by) {
+  g_script_click = !g_script_click;
+  ControllersGesturePulse(0.5f, g_script_click ? 0.30f : 0.08f);
+  ModLog("script click : %s: script_click is %d, frame %llu. %s", by,
+         g_script_click ? 1 : 0, g_frame,
+         g_script_click ? "An object that only a script watches is a target "
+                          "of the grip"
+                        : "An object that only a script watches is no target");
+}
+int HandDirectScriptClickValue() {
+  return g_installed ? (g_script_click ? 1 : 0) : kDebugCannot;
 }
 
 // Ctrl and the 7 key of the number pad: a script that asks about the camera
@@ -5049,6 +5113,12 @@ void Measure(const Candidate& c, int kind, Measured* out) {
   out->target.loose = !out->target.scroll && kind != near_math::kCreature &&
                       (kind == near_math::kTap || kind == near_math::kTake ||
                        IsTreeObject(c.object) || IsForest(c.object));
+  // An object that only a script watches comes after each object that the Hand
+  // can hold (near_math::TargetRule).
+  out->target.script =
+      kind == near_math::kTap && !out->target.scroll && g_face != nullptr &&
+      ScriptClickObject(c.object,
+                        *reinterpret_cast<void* const*>(g_face + kFaceStatus));
 }
 
 // Whether a press of the grip acts on the object now. The game acts only
@@ -5060,6 +5130,12 @@ bool PressActs(void* object) {
   if (object == nullptr || g_face == nullptr) return false;
   if (reinterpret_cast<VirtualIntFn>(VTable(object)[kMustBeInInfluence / 4])(
           object, nullptr) == 0) {
+    return true;
+  }
+  // The game records a click for the scripts before its test of the influence
+  // (fn_005D3930).
+  if (ScriptClickObject(object, *reinterpret_cast<void* const*>(
+                                    g_face + kFaceStatus))) {
     return true;
   }
   return InsideInfluence(g_face, ClampToMap(g_target[0]),
@@ -5074,6 +5150,16 @@ const char* KindName(int kind) {
     case near_math::kCreature: return "the grip touches the Creature";
     default: return "a press does nothing";
   }
+}
+
+// The same words, and the words of an object that only a script watches.
+const char* PressWords(void* object, int kind) {
+  if (kind == near_math::kTap && object != nullptr && g_face != nullptr &&
+      ScriptClickObject(object, *reinterpret_cast<void* const*>(
+                                    g_face + kFaceStatus))) {
+    return "the grip clicks it for the scripts of the game, with no tap";
+  }
+  return KindName(kind);
 }
 
 // After the first eye pass: the object of a press at the Hand's point.
@@ -5268,6 +5354,11 @@ void Choose() {
       m.target.last = near_math::SignOut(
           g_sign_last, m.target.scroll && ScrollType(c.object) == kScrollSilver,
           m.target.gap.gap, touch);
+      // The same for an object that only a script watches
+      // (near_math::ScriptOut).
+      if (near_math::ScriptOut(m.target.script, m.target.gap.gap, touch)) {
+        m.target.last = true;
+      }
       if (!m.target.last && m.target.gap.gap < nearest) {
         nearest = m.target.gap.gap;
       }
@@ -5416,7 +5507,8 @@ void Choose() {
   // frame in which the aim gets its target. A loose body that the point is
   // not in gives way the same (far_grab_beside_loose).
   g_choice_loose = g_choice != nullptr && g_one_target && !g_choice_wide &&
-                   near_math::LooseOut(g_beside_loose, chosen.target.loose,
+                   near_math::LooseOut(g_beside_loose || chosen.target.script,
+                                       chosen.target.loose,
                                        chosen.target.gap.gap, touch);
   g_choice_last = g_choice != nullptr && (chosen.target.last || g_choice_loose);
   if (near_math::SignGivesWay(g_choice_last,
@@ -5603,7 +5695,7 @@ void Choose() {
              g_choice_click ? "the grip clicks it (the scroll is not "
                               "active: the game makes it active at the "
                               "first click)"
-                            : KindName(g_choice_kind),
+                            : PressWords(g_choice, g_choice_kind),
              g_choice_acts ? ""
                            : ", but the land under the Hand is outside your "
                              "influence, so a press does nothing",
@@ -6218,9 +6310,15 @@ void FarSelect() {
     const bool bulk = !creature && TakeValid(c.object, status);
     // A scroll that is not active yet is a target too: the press is then a
     // click for the scripts of the game (ClickScroll).
-    const bool touch = !creature && !bulk && g_near_rule && g_far_touch &&
-                       IsScroll(c.object) &&
-                       (Tappable(c.object, status) || ClickScroll(c.object));
+    const bool scroll = !creature && !bulk && g_near_rule && g_far_touch &&
+                        IsScroll(c.object) &&
+                        (Tappable(c.object, status) || ClickScroll(c.object));
+    // An object that only a script watches takes the far touch too. It is no
+    // scroll for the choice: it has the body of its class, no rank and no
+    // bias.
+    const bool script = !creature && !bulk && !scroll && g_near_rule &&
+                        g_far_touch && ScriptClickObject(c.object, status);
+    const bool touch = scroll || script;
     if (!creature && !bulk && !touch && !Holdable(c.object, status)) continue;
     // The test key far_test_no_trees=1: a tree is planted when it is let go,
     // not thrown, so the test of the throw selects other objects.
@@ -6232,8 +6330,8 @@ void FarSelect() {
     const bool forest = !creature && !bulk && !touch && IsForest(c.object);
     // far_test_creature=1 selects only the player's own Creature, and
     // far_test_tree=1 only a tree.
-    if ((only == 1 && !forest) || (only == 2 && !touch) ||
-        (only == 3 && !creature) ||
+    if ((only == 1 && !forest) || (only == 2 && !scroll) ||
+        (only == 3 && !creature) || (only == 5 && !script) ||
         (only == 4 && (creature || bulk || touch || forest ||
                        !IsTreeObject(c.object)))) {
       continue;
@@ -6261,7 +6359,7 @@ void FarSelect() {
     float near_deg = 0.0f;
     controller_math::FarScore s = far_choice_math::ChoiceScore(
         choice, sizes, g_far_origin, g_far_direction, base, body_height,
-        radius, living, forest || touch || (creature && !by_body), score_m,
+        radius, living, forest || scroll || (creature && !by_body), score_m,
         &near_deg);
     if (by_body && own_offered) {
       // What the point of the mesh gives, for the log line of the Creature.
@@ -6285,15 +6383,15 @@ void FarSelect() {
     // quest stands under his scroll, and the nearest of the two to the ray
     // wins. A miracle that the Hand can take is in the first rank too
     // (far_grab_miracle). A signpost is in the last rank (far_grab_sign).
-    const bool sign = touch && IsSignpost(c.object);
+    const bool sign = scroll && IsSignpost(c.object);
     const bool miracle =
         !creature && !bulk && !touch && !forest && IsMiracleSeed(c.object);
     const int cls = far_choice_math::ClassOf(
-        far_choice_math::ChoiceRanks(choice), living, fair && touch, sign,
+        far_choice_math::ChoiceRanks(choice), living, fair && scroll, sign,
         miracle, g_far_sign_last, g_far_miracle_first);
     // A scroll in the cone scores better than its angle, and a signpost of
     // the last rank does not (TouchBias).
-    s.score -= far_choice_math::TouchBias(touch, cls);
+    s.score -= far_choice_math::TouchBias(scroll, cls);
     g_far_class[count] = cls;
     g_far_signs[count] = sign;
     g_far_miracles[count] = miracle;
@@ -6470,6 +6568,9 @@ void FarSelect() {
   }
   // The leash click has no test of the influence (fn_005D06E0).
   if (out.leash != 0) out.inside = true;
+  // The click for the scripts has none before it either (fn_005D3930).
+  out.script = out.touch && ScriptClickObject(c.object, status);
+  if (out.script) out.inside = true;
   // THE AIM HAS ITS TARGET, so a signpost of rule 6, or a loose body that the
   // point is not in, is no choice at the Hand from this frame
   // (near_math::SignGivesWay). The grip acts on the far target.
@@ -6810,6 +6911,79 @@ void __fastcall h_RockSplit(void* self, void* unused) {
   o_RockSplit(self, unused);
 }
 
+// THE CLICKED OBJECT OF THE SCRIPTS: the BaseInfo at GInterface+0x45C, read
+// with the game's own BaseInfo::GetBase 0x00436B80 (thiscall, no arguments),
+// as GScript::GameThingClicked 0x0070AEB0 reads it. Null with no such object.
+typedef void*(__fastcall* GetBaseFn)(void* self, void* unused);
+const uintptr_t kGetBase = 0x00436B80;
+const int kFaceClicked = 0x45C;
+const int kFaceClickTurn = 0x468;
+void* ClickedObject() {
+  static const uint8_t kGetBaseBytes[8] = {0x56, 0x8B, 0xF1, 0xE8,
+                                           0xC8, 0xFF, 0xFF, 0xFF};
+  const void* at = reinterpret_cast<const void*>(kGetBase);
+  if (g_face == nullptr || IsBadReadPtr(at, sizeof(kGetBaseBytes)) ||
+      memcmp(at, kGetBaseBytes, sizeof(kGetBaseBytes)) != 0) {
+    return nullptr;
+  }
+  return reinterpret_cast<GetBaseFn>(kGetBase)(g_face + kFaceClicked, nullptr);
+}
+
+// One line with the clicked object of the scripts, after a press or a release.
+void SayClicked(const char* when, void* object) {
+  if (g_press_logs >= kMaxPressLogs) return;
+  ++g_press_logs;
+  void* clicked = ClickedObject();
+  char name[48], clicked_name[48];
+  strcpy_s(name, object != nullptr ? ClassName(object) : "nothing");
+  strcpy_s(clicked_name, clicked != nullptr ? ClassName(clicked) : "nothing");
+  char lock[80] = "";
+  if (g_test_lock != nullptr) {
+    sprintf_s(lock, ". The object of test_script_lock is %p", g_test_lock);
+  }
+  const uint8_t* game = *reinterpret_cast<uint8_t* const*>(kGame);
+  ModLog("script click : %s %p (%s). The clicked object of the scripts "
+         "(GInterface+0x45C) is %p (%s), from game turn %d, and the turn now "
+         "is %d%s. script_click=%d, frame %llu", when, object, name, clicked,
+         clicked_name,
+         *reinterpret_cast<const int32_t*>(g_face + kFaceClickTurn),
+         game != nullptr ? *reinterpret_cast<const int32_t*>(game + kGameTurn)
+                         : 0,
+         lock, g_script_click ? 1 : 0, g_frame);
+}
+
+// THE RELEASE OF A PRESS (docs/village.md, "An object that only a script
+// watches"). fn_005D3700, thiscall on GInterface, no arguments, returns 1. [V]
+// Each step of the interface calls it (0x005D112A). On the release of the
+// Action button (bit 0x40 of GInterface+0x39) with no action, an empty Hand
+// and no pause, it records the object of the pick record as the clicked object
+// again. With no object there it takes the clicked object away and records the
+// land point. On each other step it takes away a click that is too old.
+// The release that belongs to a press on an object that only a script watches
+// is left out (near_math::ClickGuard). So one press is one click, and the
+// click stays for a script that reads it some turns later.
+typedef int(__fastcall* ClickReleaseFn)(void* self, void* unused);
+const uintptr_t kClickRelease = 0x005D3700;
+const int kFaceButtons = 0x39;
+ClickReleaseFn o_ClickRelease = nullptr;
+
+int __fastcall h_ClickRelease(void* self, void* unused) {
+  if (self == nullptr || self != g_face) return o_ClickRelease(self, unused);
+  const bool released =
+      (static_cast<const uint8_t*>(self)[kFaceButtons] & 0x40) != 0;
+  const bool skip = g_click_guard.Step(released);
+  const int result = skip ? 1 : o_ClickRelease(self, unused);
+  if (released && g_click_say) {
+    g_click_say = false;
+    if (skip) ++g_script_guards;
+    SayClicked(skip ? "the grip opened, and the release is no second click. "
+                      "The pick record holds"
+                    : "the grip opened. The pick record holds",
+               *reinterpret_cast<void* const*>(g_face + kFaceNextObject));
+  }
+  return result;
+}
+
 int __fastcall h_RightPress(void* self, void* unused) {
   if (self == nullptr || self != g_face || !g_owns || g_hand == nullptr) {
     return o_RightPress(self, unused);
@@ -6822,7 +6996,10 @@ int __fastcall h_RightPress(void* self, void* unused) {
   // is down and no action started.
   const bool fresh = g_frame > g_press_frame + 1;
   g_press_frame = g_frame;
-  if (fresh) g_click_press = false;
+  if (fresh) {
+    g_click_press = false;
+    g_click_guard.Drop();
+  }
   // A SCROLL THAT IS NOT ACTIVE YET: the press is a click for the scripts of
   // the game, and nothing more. The game's handler would take the press as a
   // press on the land.
@@ -6899,7 +7076,7 @@ int __fastcall h_RightPress(void* self, void* unused) {
         ModLog("hand press   : the grip pressed on the target %p (%s): %s%s. "
                "Its body is %.1f cm of the room from the Hand's point%s. Hand "
                "state %d, hand mode 0x%X, rule %d, frame %llu", next, name,
-               KindName(g_choice_kind),
+               PressWords(next, g_choice_kind),
                g_one_target && !g_choice_acts
                    ? ", but the land under the Hand is outside your influence"
                    : "",
@@ -6960,7 +7137,25 @@ int __fastcall h_RightPress(void* self, void* unused) {
   // (fn_0046DC30): it falls, flies or rolls.
   void* const held_before =
       *reinterpret_cast<void* const*>(g_hand + kHandHeld);
+  // A PRESS ON AN OBJECT THAT ONLY A SCRIPT WATCHES goes the game's own way:
+  // the tap branch of the handler records the click, and it sends no tap.
+  void* const pressed =
+      *reinterpret_cast<void* const*>(g_face + kFaceNextObject);
+  const bool script_click =
+      fresh && held_before == nullptr && pressed != nullptr &&
+      ScriptClickObject(pressed, *reinterpret_cast<void* const*>(
+                                     g_face + kFaceStatus));
+  if (script_click) {
+    g_click_guard.Press();
+    ++g_script_clicks;
+  }
   const int result = o_RightPress(self, unused);
+  if (fresh && (script_click || g_test_lock != nullptr)) {
+    g_click_say = true;
+    SayClicked(script_click
+                   ? "a press on an object that only a script watches:"
+                   : "a press. The pick record held", pressed);
+  }
   const uint8_t* held_now =
       *reinterpret_cast<uint8_t* const*>(g_hand + kHandHeld);
   if (held_before == nullptr && held_now != nullptr &&
@@ -8078,6 +8273,20 @@ void InstallNear() {
            reinterpret_cast<void**>(&o_RightPress),
            "the right press (the target of each press)");
     }
+    // The release of a press, for one click from one press.
+    static const uint8_t kReleaseBytes[9] = {0x83, 0xEC, 0x08, 0x56, 0x8B,
+                                             0xF1, 0x8A, 0x46, 0x39};
+    const void* release = reinterpret_cast<const void*>(kClickRelease);
+    if (IsBadReadPtr(release, sizeof(kReleaseBytes)) ||
+        memcmp(release, kReleaseBytes, sizeof(kReleaseBytes)) != 0) {
+      ModLog("hooks        : the release of a press at 0x%08X does not have "
+             "the bytes of the disassembly, so a script can count one press "
+             "two times", static_cast<unsigned>(kClickRelease));
+    } else {
+      Hook(kClickRelease, reinterpret_cast<void*>(&h_ClickRelease),
+           reinterpret_cast<void**>(&o_ClickRelease),
+           "the release of a press (one click from one press)");
+    }
     // The step of the pick up action, for a catch at once.
     static const uint8_t kStepBytes[16] = {0x55, 0x56, 0x8B, 0xF1, 0x8B, 0x86,
                                            0x54, 0x04, 0x00, 0x00, 0x8B, 0x8E,
@@ -8156,6 +8365,16 @@ void InstallNear() {
                "game makes it active at the first click, and the press is "
                "that click"
              : "A scroll that is not active is no target");
+  g_script_click = IniKey("script_click", 1) != 0;
+  ModLog("script click : script_click=%d. %s", g_script_click ? 1 : 0,
+         !g_script_click
+             ? "An object that only a script watches is no target"
+         : g_one_target
+             ? "An object that only a script watches is a target of the grip: "
+               "a script waits for a click on it, and the Hand cannot pick it "
+               "up"
+             : "It needs near_rule=2, so an object that only a script watches "
+               "is no target");
   g_scroll_reach_cm = IniKey("scroll_reach_cm", near_math::kScrollReachCm);
   if (g_scroll_reach_cm < 0) g_scroll_reach_cm = 0;
   if (g_scroll_reach_cm > 30) g_scroll_reach_cm = 30;
@@ -10659,6 +10878,8 @@ namespace {
 //           (20 to 80 percent across, 35 to 85 percent down the render) and
 //           40 cm of the room or more from the body of each candidate. Of
 //           the points of the first ring with one, the lowest in the view.
+//   locked  The Hand's point goes to the object of test_script_lock: 0.5 units
+//           over its point.
 enum {
   kPlanNone = 0, kPlanScroll, kPlanAir, kPlanCrown, kPlanPalm, kPlanCreature,
   kPlanCreaturePalm, kPlanGo, kPlanPicture, kPlanScrolls, kPlanGoSite,
@@ -10676,7 +10897,9 @@ enum {
   // The fish of a fish farm.
   kPlanFish,
   // Open land for the stop at the land (hand_land.cpp).
-  kPlanOpen
+  kPlanOpen,
+  // The object that test_script_lock locks (TestScriptLock).
+  kPlanLocked
 };
 int g_plan[16];
 int g_plan_count = -1;
@@ -10771,6 +10994,7 @@ int PlanCount() {
                      : n == 4 && strncmp(at, "fish", 4) == 0   ? kPlanFish
                      : n == 4 && strncmp(at, "down", 4) == 0   ? kPlanDown
                      : n == 4 && strncmp(at, "open", 4) == 0   ? kPlanOpen
+                     : n == 6 && strncmp(at, "locked", 6) == 0 ? kPlanLocked
                                                                 : kPlanNone;
     if (word != kPlanNone) g_plan[g_plan_count++] = word;
     if (end == nullptr) break;
@@ -10828,7 +11052,7 @@ void PlanCensus(const float point[3], void* status, float units) {
            "the room from the place (its upright cylinder: %.1f cm). Point "
            "%.2f %.2f %.2f, radius %.2f, height %.2f units",
            c.object, ClassName(c.object),
-           KindName(PressKind(c.object, status)),
+           PressWords(c.object, PressKind(c.object, status)),
            units > 0.0f ? gaps[s] / units * 100.0f : 0.0f,
            units > 0.0f ? old.gap / units * 100.0f : 0.0f, c.position[0],
            c.position[1], c.position[2], body.radius, body.height);
@@ -10913,6 +11137,76 @@ bool FeelEntry(int index, char* cls, size_t size, float* height_pct,
 }
 
 // One place of the plan. False when the candidates have no such place.
+// THE TEST KEY test_script_lock (docs/grab.md, "The test keys"). It makes an
+// object that only a script watches from a plain object, for a desktop run
+// with no such quest. 1 is the nearest house (Abode) and 2 is the nearest rock
+// that a press taps. The first call sets the flag that SET_ID_PICKUPABLE 0
+// sets: bit 0x20 of the byte at Object+0x25. It writes one bit of the memory
+// of the game, one time in a run, and nothing else. least and most are
+// distances from the Hand's point in meters of the room. With by_aim, the aim
+// must reach the object too.
+const int kObjectLockByte = 0x25;
+const uint8_t kObjectLockBit = 0x20;
+bool TestScriptLock(float least, float most, bool by_aim, float out[3],
+                    float* height) {
+  static const int key = TestKey("test_script_lock");
+  static void* table = nullptr;
+  const float units = RoomUnits();
+  if (key == 0 || g_face == nullptr || !(units > 0.0f)) return false;
+  void* status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
+  if (g_test_lock != nullptr && !ObjectLives(g_test_lock, table)) {
+    ModLog("script click : the object %p of test_script_lock=%d is gone, frame "
+           "%llu", g_test_lock, key, g_frame);
+    g_test_lock = nullptr;
+    return false;
+  }
+  const char* want = key == 2 ? "Rock" : "Abode";
+  int found = -1, seen = 0;
+  float best = most;
+  for (int i = 0; i < g_candidate_count; ++i) {
+    const Candidate& c = g_candidates[i];
+    if (g_test_lock != nullptr) {
+      if (c.object == g_test_lock) found = i;
+      continue;
+    }
+    if (strcmp(ClassName(c.object), want) != 0 ||
+        !Tappable(c.object, status)) {
+      continue;
+    }
+    ++seen;
+    const float meters = Distance(c.position, g_target) / units;
+    if (meters < least || !(meters < best)) continue;
+    if (by_aim && !FarVisible(c.position, Radius2D(c.object))) continue;
+    best = meters;
+    found = i;
+  }
+  if (found < 0) {
+    ModLog("script click : test_script_lock=%d: %s among %d candidates (%d of "
+           "the class %s that a press taps), frame %llu", key,
+           g_test_lock != nullptr
+               ? "the draw does not offer the locked object"
+               : "no object to lock in reach",
+           g_candidate_count, seen, want, g_frame);
+    return false;
+  }
+  const Candidate& c = g_candidates[found];
+  if (g_test_lock == nullptr) {
+    const int before = PressKind(c.object, status);
+    static_cast<uint8_t*>(c.object)[kObjectLockByte] |= kObjectLockBit;
+    g_test_lock = c.object;
+    table = *static_cast<void* const*>(c.object);
+    ModLog("script click : test_script_lock=%d: the %s %p has the flag of "
+           "SET_ID_PICKUPABLE 0 now, in the memory of the game only. Before: "
+           "%s. Now: %s. It is %.2f m of the room from the Hand's point, frame "
+           "%llu", key, want, c.object, KindName(before),
+           PressWords(c.object, PressKind(c.object, status)),
+           Distance(c.position, g_target) / units, g_frame);
+  }
+  for (int k = 0; k < 3; ++k) out[k] = c.position[k];
+  if (height != nullptr) *height = BodyOf(c.object).height;
+  return true;
+}
+
 bool PlanPoint(int word, float out[3]) {
   void* status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
   const float units = RoomUnits();
@@ -11473,6 +11767,17 @@ bool PlanPoint(int word, float out[3]) {
            near_text, g_frame);
     return true;
   }
+  if (word == kPlanLocked) {
+    if (!TestScriptLock(0.0f, 2.0f, false, out, nullptr)) return false;
+    out[1] += 0.5f;
+    ModLog("hand pick    : seek plan: locked. The Hand's point goes to %.2f "
+           "%.2f %.2f, %.1f cm of the room from where it is, frame %llu",
+           out[0], out[1], out[2],
+           units > 0.0f ? Distance(out, g_target) / units * 100.0f : 0.0f,
+           g_frame);
+    PlanCensus(out, status, units);
+    return true;
+  }
   if (word == kPlanScroll) {
     int found = -1;
     float found_tree = 1e30f;
@@ -12016,6 +12321,24 @@ bool HandDirectSeekFarPoint(float out[3]) {
                       : only != 0  ? FarMinMeters() + 0.02f
                                    : 0.5f;
   const float range = FarGrabMaxMeters();
+  // far_test_script=1: the word aims at the middle of the object that
+  // test_script_lock locks. With script_click=0 it aims there too, and the aim
+  // then has no target.
+  if (only == 5) {
+    float height = 0.0f;
+    if (!TestScriptLock(least, range > 0.0f ? range : 6.0f, true, out,
+                        &height)) {
+      return false;
+    }
+    out[1] += 0.5f * height;
+    ModLog("far grab    : aimfar aims at the locked object %p (%s), %.2f m of "
+           "the room from the Hand, at %.1f %.1f %.1f, frame %llu",
+           g_test_lock, ClassName(g_test_lock), Distance(out, g_target) / units,
+           out[0], out[1], out[2], g_frame);
+    g_far_debug_object = g_test_lock;
+    g_far_debug_frames = 6;
+    return true;
+  }
   float best = 1e30f;
   void* best_object = nullptr;
   int found = 0;
@@ -12509,6 +12832,13 @@ void HandDirectReport() {
     g_far_keep_offers = 0;
   }
   FarGrabReport();
+  if (g_script_clicks != 0) {
+    ModLog("script click : %llu presses were a click on an object that only a "
+           "script watches, and %llu releases were no second click "
+           "(script_click=%d), this window", g_script_clicks, g_script_guards,
+           g_script_click ? 1 : 0);
+    g_script_clicks = g_script_guards = 0;
+  }
   if (g_near_block_frames != 0 || g_lock_keeps != 0 || g_leash_moves != 0) {
     ModLog("hand pick    : near objects turned the far grab off %llu times, "
            "for %llu frames. The mod left the pick record to a pick up of the "

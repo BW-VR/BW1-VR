@@ -99,8 +99,10 @@ struct FarPick {
   float radius;             // Get2DRadius, in world units
   bool bulk;                // a bulk source (a pile, a field, a fish farm):
                             // the grip takes from it, with no pull
-  bool touch;               // a scroll: the grip activates it, with no pull
+  bool touch;               // a scroll, or an object that only a script
+                            // watches: the grip activates it, with no pull
                             // (the far touch)
+  bool script;              // and it is such an object, for the log
   bool sign;                // and the scroll is a signpost, for the log
   bool forest;              // a forest: the fetch puts a new tree in the Hand
   int leash;                // the player's own Creature: a short grip changes
@@ -180,7 +182,8 @@ struct FarDraw {
   bool locked;            // the lock holds, or the game takes from the
                           // target: a tether from the Hand
   bool bulk;              // the target is a bulk source: the grip collects
-  bool touch;             // the target is a scroll: the grip activates it.
+  bool touch;             // the target is a scroll or an object that only a
+                          // script watches: the grip activates it.
                           // For the hint card: the prompt of the grip is
                           // then "Activate", and not "Pull to fetch"
   int leash;              // the target is the player's Creature: what a

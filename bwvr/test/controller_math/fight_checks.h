@@ -166,6 +166,16 @@ inline void FightChecks() {
     Near("a camera straight over the Creature: along x", across[0], 1.0,
          1e-6);
   }
+
+  // THE REACH OF A FIGHT (fight_move, fight_near), with an arena of 39 units.
+  {
+    Check(InReach(230.0f, 39.0f), "230 units is in reach of 6 radii (234)", 1,
+          1);
+    Check(!InReach(240.0f, 39.0f), "240 units is out of reach", 0, 0);
+    Check(!InReach(180.0f, 39.0f, 0.75f),
+          "with a button of the fight down, 180 units is out of reach (175.5)",
+          0, 0);
+  }
 }
 
 }  // namespace fight_checks

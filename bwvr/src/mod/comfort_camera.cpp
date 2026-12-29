@@ -103,6 +103,10 @@ void* HandDirectGameHand();
 // fight_view.cpp: around each update of the player's camera mode.
 void FightViewBeforeUpdate(uint8_t* mode);
 void FightViewAfterUpdate(uint8_t* mode);
+// fight_view.cpp: the God view stays the player's in a fight (fight_move), and
+// the one cut to a fight that starts out of reach.
+bool FightMoves();
+bool FightViewGoNow();
 
 namespace {
 
@@ -336,6 +340,10 @@ uint64_t g_god_turns = 0;
 uint64_t g_god_wheel = 0;
 // The version of the God view that the game camera was last put over.
 uint64_t g_god_written = 0;
+// The game had its camera for a fight while the player moved the view
+// (fight_move=1). The camera goes back over the player's place after it.
+bool g_fight_return = false;
+uint64_t g_fight_returns = 0;
 // god_turn_keeps_focus: a snap turn alone turns the game camera about its
 // own focus (GodAfter). The updates where it did.
 bool g_turn_keeps_focus = true;
@@ -445,6 +453,23 @@ void CopyPoint(float* to, const float* from) {
   to[2] = from[2];
 }
 
+bool FightNow(const uint8_t* mode) {
+  return *reinterpret_cast<const int32_t*>(mode + kModeFight) != 0;
+}
+
+// THE VIEW STAYS THE PLAYER'S IN A FIGHT (fight_move=1). The game moves its
+// camera for the fight in each update, because it follows the Creatures. The
+// God view does not take these moves. It holds from the start of the fight
+// mode until GodAfter put the camera back over the player's place. When a
+// script takes the camera input after the fight, the camera is the script's
+// and the normal rule holds.
+bool FightHoldsView(const uint8_t* mode) {
+  if (!FightMoves()) return false;
+  if (FightNow(mode)) return true;
+  return g_fight_return &&
+         *reinterpret_cast<const int32_t*>(mode + kModeInputOff) == 0;
+}
+
 void StartBlink() {
   if (g_blink_ms > 0) g_blink_until = GetTickCount64() + g_blink_ms;
 }
@@ -482,8 +507,11 @@ bool FinishFlight(uint8_t* mode, float elapsed_before) {
   CopyPoint(Floats(mode, kModePositionCopy), position);
   CopyPoint(Floats(mode, kModeFocusCopy), focus);
   ++g_jumps;
-  StartBlink();
-  SpiritAnchorCameraCut();
+  // The picture does not follow this jump in a fight, so nothing hides it.
+  if (!FightHoldsView(mode)) {
+    StartBlink();
+    SpiritAnchorCameraCut();
+  }
   if (g_logged < 8) {
     ++g_logged;
     ModLog("comfort      : %s jump landed at once, at %.1f %.1f %.1f",
@@ -515,7 +543,8 @@ bool MiracleInHand() {
 const char* WhyNoTurn(uint8_t* mode, uint32_t features) {
   if ((features & kFeatureTurn) == 0) return "the script has the turn off";
   if (mode[kModePivotForced] != 0) return "a script holds the pivot";
-  if (*reinterpret_cast<int32_t*>(mode + kModeFight) != 0) return "a fight";
+  // With fight_move=1 the view turns, and the camera of the fight does not.
+  if (FightNow(mode) && !FightMoves()) return "a fight";
   if (*reinterpret_cast<int32_t*>(kHandDragA) != 0 && !MiracleInHand()) {
     return "the Action button of the game is held";
   }
@@ -775,7 +804,7 @@ void GrabAfter(uint8_t* mode, uint32_t features) {
   CopyPoint(now.pivot, Floats(mode, kModePivot));
   now.yaw = *Floats(mode, kModeYaw);
   now.input_off = *reinterpret_cast<int32_t*>(mode + kModeInputOff) != 0;
-  now.fight = *reinterpret_cast<int32_t*>(mode + kModeFight) != 0;
+  now.fight = FightNow(mode) && !FightMoves();
   // A jump is in flight while its timer counts up to 1.5 s, or while the far
   // flight flags are set. A timer that stands still is not a flight.
   const float elapsed = *Floats(mode, kModeElapsed);
@@ -809,9 +838,16 @@ float PointDistance(const float a[3], const float b[3]) {
 // its camera are not undone. Not while a script holds the input or the
 // pivot, while a fight holds the camera, or while a jump flies: the write
 // then waits for the next update that allows it.
+//
+// After a fight in which the view was the player's (fight_move=1), the
+// camera is still at the fight. So it goes over the player's place once, also
+// when the player did not move, and never by a turn about its own focus.
 void GodAfter(uint8_t* mode) {
+  if (FightNow(mode)) {
+    if (FightMoves()) g_fight_return = true;
+    return;
+  }
   if (*reinterpret_cast<int32_t*>(mode + kModeInputOff) != 0) return;
-  if (*reinterpret_cast<int32_t*>(mode + kModeFight) != 0) return;
   if (mode[kModePivotForced] != 0) return;
   if (mode[kModeFlying] != 0 || mode[kModeFlying + 1] != 0) return;
   float position[3], focus[3];
@@ -822,10 +858,12 @@ void GodAfter(uint8_t* mode) {
   // sound of the block and moves its camera back in (camera_zone.cpp).
   float bump[2] = {0.0f, 0.0f};
   const bool bumped = CameraZoneTakeBump(&bump[0], &bump[1]);
-  if (version == g_god_written && !bumped) return;
+  const bool back = g_fight_return;
+  if (version == g_god_written && !bumped && !back) return;
   uint8_t* camera = CameraOf(mode);
   if (camera == nullptr) return;
   g_god_written = version;
+  g_fight_return = false;
   float now_position[3], now_focus[3];
   for (int axis = 0; axis < 3; ++axis) {
     now_position[axis] = ZoomerAt(camera, kCameraPosition, axis)[1];
@@ -835,7 +873,15 @@ void GodAfter(uint8_t* mode) {
   // game's turn does. Over the land under the head that is the place the
   // God view would give it, and a focus that a script set stays.
   float turned = 0.0f;
-  if (g_turn_keeps_focus && TabletopGodTurnedOnly(&turned)) {
+  if (back) {
+    ++g_fight_returns;
+    ModLog("comfort      : the fight is over, and the game camera goes from "
+           "%.1f %.1f %.1f back over your place, to %.1f %.1f %.1f. The view "
+           "stays, update %llu", now_position[0], now_position[1],
+           now_position[2], position[0], position[1], position[2],
+           g_mode_updates);
+  }
+  if (!back && g_turn_keeps_focus && TabletopGodTurnedOnly(&turned)) {
     for (int axis = 0; axis < 3; ++axis) {
       position[axis] = now_position[axis];
       focus[axis] = now_focus[axis];
@@ -1187,6 +1233,8 @@ void WatchBefore(uint8_t* mode) {
   if (!g_watch.live) {
     g_watch.moving = false;
     g_watch.settle = false;
+    // A story or a load: the camera after it is the camera of the game.
+    g_fight_return = false;
     return;
   }
   // The view is back after a story, a load or Ctrl F11: the player's camera
@@ -1198,6 +1246,7 @@ void WatchBefore(uint8_t* mode) {
   WatchRead(camera, g_watch.before_position, g_watch.before_focus);
   if (g_watch.mode == nullptr) return;
   if (g_watch.mode != mode) {
+    g_fight_return = false;
     WatchChange(mode, kWatchMode, g_watch.base_position, g_watch.base_focus);
   } else if (!WatchSame(g_watch.before_position, g_watch.before_focus,
                         g_watch.base_position, g_watch.base_focus)) {
@@ -1268,6 +1317,20 @@ void WatchEnd(uint8_t* mode) {
   CopyPoint(g_watch.base_focus, focus);
   g_watch.base_ms = now;
   if (!g_watch.live) return;
+  // In a fight the view is the player's: no move of the game camera is a new
+  // place. When the fight starts farther away than the game lets a camera
+  // be, the view goes there once, as the game does.
+  if (FightHoldsView(mode)) {
+    g_watch.moving = false;
+    g_watch.landed = false;
+    g_watch.settle = true;
+    g_watch.settle_ms = now;
+    if (!WatchFlying(mode) && FightViewGoNow()) {
+      TabletopGodGameMoved("a fight started out of your reach", position,
+                           focus);
+    }
+    return;
+  }
   // The mod wrote the camera after the game's update: the player moved the
   // view, and the game camera went over the player's place. The game brings
   // it to rest in its next updates.

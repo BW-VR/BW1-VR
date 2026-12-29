@@ -349,6 +349,9 @@ int CreatureCommandNearValue();
 void CreatureCommandNearChange(const char* by);
 int CreatureCommandLineValue();
 void CreatureCommandLineChange(const char* by);
+// A fight of Creatures (fight_view.cpp).
+int FightMoveValue();
+void FightMoveChange(const char* by);
 int CreatureStayModeValue();
 void CreatureStayModeChange(const char* by);
 // The Creature with no press (controllers.cpp, ui_panel.cpp).
@@ -942,6 +945,8 @@ const Switch kSwitches[] = {
      ThrowLandSlowerChange, true, L"Land speed"},
 
     // Creature
+    {kGroupCreature, L"Fight move", L"You move in a fight of Creatures",
+     "fight_move", FightMoveValue, FightMoveChange, L"off|on"},
     {kGroupCreature, L"Command rule", L"Rule of the Creature command",
      "creature_command_rule", CreatureCommandRuleValue,
      CreatureCommandRuleChange, L""},
@@ -1593,6 +1598,9 @@ const wchar_t* const kTips[] = {
     // Land faster
     L"How fast a thrown object moves after its first contact, times 10, from "
     L"10 to 100. 10 is the time of the game. Left: slower. Right: faster.",
+    // Fight move
+    L"On: in a fight of Creatures you walk, turn, zoom, teleport and hold the "
+    L"world. Off: the view is at the camera of the game.",
     // Command rule
     L"4: a press on the land stays a walk. 3 and 2: a press goes to a live "
     L"target. 1: the press fixes its kind. A step goes down to 1, then to 4.",

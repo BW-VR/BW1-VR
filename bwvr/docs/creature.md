@@ -1891,8 +1891,8 @@ desktop run can prove are in `roadmap.md`, R12.
 **The state.** In a fight the camera mode `CameraModeNew3` has `+0x44` set,
 and the interface hand mode is `0x1B`. `Creature::IsFighting` `0x0047B1C0`
 reads the `LH3DCreature` of the Creature (`+0x160`, then `+0x58`): in a fight
-it has the `LH3DCreature` of the other Creature at `+0x528C`. The teleport
-and the grab of the world do not act in a fight (`god-view.md`).
+it has the `LH3DCreature` of the other Creature at `+0x528C`. How the player
+moves in a fight is in section 6.7.
 
 **The step of a fight.** The interface action of a fight has the step
 `0x005D4AC0`. It acts only while the camera mode is `CameraModeNew3` with
@@ -1998,6 +1998,9 @@ puts them.
 | --- | --- | --- |
 | `fight_grip` | 1 | 1: in a fight, a press on a Creature at the Hand hits the place of the body that is nearest to the Hand's point, and no Creature is a far target. 0: the game's ray through the pointer, and your Creature stays a far target of the leash |
 | `fight_mark_depth` | 1 | 1: the marks of a fight are at their place on the body, with the size on the screen that the game gives. 0: half way between the camera and their place, as the game puts them |
+| `fight_move` | 1 | 1: in a fight the player moves the God view, and the game camera stays with the fight (section 6.7). 0: the view is at the camera of the fight, and only the zoom acts |
+
+`fight_move` is on the debug page of the ring (Creature, Fight move).
 
 The log has one line for each press of a fight on a Creature, and one more
 when the result of the ray changes. It says whether the ray of the Hand and
@@ -2089,6 +2092,35 @@ fight test   : the game made a second Creature P of the kind 13 at X Z, 30 units
 fight test   : the game gives your Creature the order to fight the nearest Creature P, D units away, frame F
 fight test   : your Creature is in the fight, N frames after the order, frame F
 fight view   : the fight mode is on, the arena is P, frame F
+```
+
+### 6.7 The player moves in a fight (`fight_move`)
+
+**The camera of a fight [V].** `StartFight` flies the camera to the fight.
+Then `CameraModeNew3::Update` moves it as the Creatures move. The mode also
+reads the camera to end the fight (section 6.8). So the mod does not put the
+camera over the player's place in a fight.
+
+With `fight_move=1` the God view does not follow this camera:
+
+- The walk stick, the grab of the world, the turn, the zoom and the teleport
+  act as they do with no fight.
+- The view stays where the player put it. The watch of the game camera
+  (`god-view.md`, section 15.3) drops each move of the camera of the fight.
+- When the fight mode ends, the game camera goes back over the player's place
+  one time (`GodAfter`), and the view stays. A story after the fight has the
+  camera, as each story has.
+- When a script starts a fight more than 6 radii of its arena from the player,
+  the view goes to the fight in one cut. The plain game flies its camera there
+  too. The player could not see the fight without it.
+
+With `fight_move=0` the view goes to the camera of the fight at each rest of
+that camera, so the view moves in the fight. The walk, the grab of the world,
+the turn and the teleport do not act.
+
+```
+fight view   : fight_move=1. In a fight of Creatures the player moves the God view, and the game camera stays with the fight
+comfort      : the fight is over, and the game camera goes from X Y Z back over your place, to X Y Z. The view stays, update U
 ```
 
 ## 7. Tests

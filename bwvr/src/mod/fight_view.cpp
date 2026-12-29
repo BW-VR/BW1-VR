@@ -17,6 +17,13 @@
 // is the game: the Creatures meet, the arena, the start of the fight mode.
 // Nothing goes to a file.
 //
+// THE PLAYER MOVES IN A FIGHT (fight_move=1). The God view does not take its
+// picture from the game camera, so the player walks, holds the world, zooms,
+// turns and teleports in a fight as before it. The camera of the game stays
+// where the game puts it for the fight: the camera mode reads it to end the
+// fight. comfort_camera.cpp has the rule (FightHoldsView). A fight that
+// starts out of the reach of the game takes the view there one time.
+//
 // THE LOG OF A FIGHT. One line for each event: the start of the fight mode
 // with the distances and the limits of the game, a refused start, the state
 // of the end, each action of the interface, and each press with its result
@@ -43,6 +50,9 @@ bool HandDirectCreatureBody(void* creature, controller_math::Capsule* body);
 bool HandDirectPlayer(near_math::PlayerPoints* points);
 float HandDirectUnits();
 uint8_t* HandDirectInterface();
+bool TabletopGodOwnsView();
+void ControllersGesturePulse(float amplitude, float seconds);
+bool FightMoves();
 uint64_t ControllersFrameCount();
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame);
 
@@ -131,6 +141,17 @@ struct TestFight {
 TestFight g_test = {};
 // The time between the second Creature and the order, in frames.
 const uint64_t kTestWait = 60;
+
+struct Settings {
+  bool move;   // fight_move: the player moves the God view in a fight
+};
+Settings g_settings = {true};
+
+// The time of a start out of reach, for the one cut to the fight. 0 for none.
+ULONGLONG g_go_at = 0;
+// The game puts the focus on the land in the update after a jump, so the cut
+// waits for this time (kWatchLandedRestMs in comfort_camera.cpp).
+const ULONGLONG kGoMs = 100;
 
 bool g_was_fight = false;
 uint64_t g_fight_frame = 0;
@@ -233,6 +254,7 @@ void Load() {
   slash[1] = 0;
   if (strlen(path) + 9 >= MAX_PATH) return;
   strcat_s(path, MAX_PATH, "bwvr.ini");
+  g_settings.move = IniInt(path, "fight_move", 1) != 0;
   const int frame = IniInt(path, "fight_test", 0);
   g_test.frame = frame > 0 ? static_cast<uint64_t>(frame) : 0;
   g_test.script = IniInt(path, "fight_test_script", 0) != 0;
@@ -345,7 +367,13 @@ void __fastcall h_StartFight(void* self, void* unused, void* arena) {
   o_StartFight(self, unused, arena);
   const bool now = Read<int32_t>(self, kModeFight) != 0;
   float place[3], radius = 0.0f;
-  if (!EventRoom() || !ArenaFacts(arena, place, &radius)) return;
+  if (!ArenaFacts(arena, place, &radius)) return;
+  float distance = 0.0f;
+  const bool far_away = now && !before && FightMoves() &&
+                        PlayerFrom(place, &distance) >= 0 &&
+                        !fight_math::InReach(distance, radius);
+  g_go_at = far_away ? GetTickCount64() : 0;
+  if (!EventRoom()) return;
   char player[160];
   PlayerText(place, player, sizeof(player));
   bool script = false;
@@ -682,6 +710,30 @@ void FightViewReport() {
   g_steps = g_moves = 0;
 }
 
+// comfort_camera.cpp and teleport.cpp: whether the God view is the player's in
+// a fight.
+bool FightMoves() { return g_settings.move && TabletopGodOwnsView(); }
+
+// True once, when a fight started out of reach and its camera is at rest.
+bool FightViewGoNow() {
+  if (g_go_at == 0 || GetTickCount64() - g_go_at < kGoMs) return false;
+  g_go_at = 0;
+  return true;
+}
+
+// For the debug page.
+int FightMoveValue() { return g_settings.move ? 1 : 0; }
+
+void FightMoveChange(const char* by) {
+  g_settings.move = !g_settings.move;
+  ControllersGesturePulse(0.5f, g_settings.move ? 0.24f : 0.08f);
+  ModLog("test key     : %s: fight_move is %d now, frame %llu. %s", by,
+         g_settings.move ? 1 : 0, ControllersFrameCount(),
+         g_settings.move
+             ? "In a fight you walk, zoom, turn, teleport and hold the world"
+             : "In a fight the view is at the camera of the game");
+}
+
 // The words "aimfoe" and "aimmine" of the scripted controller: a point at 60
 // percent of the height of the body. Before the fight the other Creature is
 // the Creature of the test.
@@ -703,6 +755,11 @@ bool FightViewTestPoint(bool foe, float out[3]) {
 // From mod_main.cpp, after ComfortCameraInstall.
 void FightViewInstall() {
   Load();
+  ModLog("fight view   : fight_move=%d. %s", g_settings.move ? 1 : 0,
+         g_settings.move
+             ? "In a fight of Creatures the player moves the God view, and the "
+               "game camera stays with the fight"
+             : "A fight of Creatures holds the view at the game camera");
   Hook(kStartFight, kStartFightBytes, sizeof(kStartFightBytes),
        reinterpret_cast<void*>(&h_StartFight),
        reinterpret_cast<void**>(&o_StartFight), "CameraModeNew3::StartFight");

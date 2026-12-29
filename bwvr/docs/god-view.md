@@ -511,7 +511,8 @@ a desktop frame is shorter, so a hold of 60 frames there is shorter than
 The turn stops in the frame in which the stick comes back into the dead
 zone: a frame with no request turns nothing, and nothing glides. The larger
 axis of the stick wins, so one frame never zooms and turns. A push that the
-game refused (the turn switch of the tutorial, a fight, a land drag, the
+game refused (the turn switch of the tutorial, a fight with `fight_move=0`,
+a land drag, the
 Action button of the game),
 a grab of the world, a dialog box, and a hold that stopped because the stick
 went forward or back, must come back into the dead zone before the stick
@@ -521,7 +522,7 @@ God view and a room of the Temple.
 
 **The tests of the game** (`MayTurn` in `comfort_camera.cpp`). A snap turn
 and the smooth turn need the turn switch of the script, no pivot that a
-script holds, and no fight. `CameraModeNew3::Update` also sets two flags on
+script holds, and no fight with `fight_move=0`. `CameraModeNew3::Update` also sets two flags on
 each update [V]: `0x00C5B0F0` in the land drag (interface hand mode `0x14`,
 or the Move button in hand mode `0x1B`), and `0x00C5B0B4` while the Action
 button of the game is held (`ControlMap::IsActionPerformed(2)`,
@@ -832,7 +833,8 @@ never starts the game's glide.
 
 **Anchors.** A new anchor starts at a press, when the hands change, after a
 grip jump of 50 cm, at a recenter, and from the camera that the grab wrote
-last. Another move of the camera (a script, a fight, input off) ends the grab.
+last. Another move of the camera (a script, input off, a fight with
+`fight_move=0`) ends the grab.
 The grip must open and close again. A jump in flight makes the grab wait, and
 it anchors where the jump lands.
 
@@ -1513,7 +1515,9 @@ its moving flag for a camera that changes, and the interface then clears the
 gesture trail. It does not undo the game's own moves of its camera either. At
 the build the game camera stays where the game put it, and the view goes to
 it (section 15). No write happens while a script holds the input or the
-pivot, while a fight holds the camera, or while a jump flies. In a camera
+pivot, while a fight holds the camera, or while a jump flies. After a fight
+the camera goes back over the player's place once (`creature.md`, section
+6.7). In a camera
 zone of a script the game camera stays in the zone (section 17).
 
 **A snap turn alone keeps the focus** (`god_turn_keeps_focus`, 1). When the
@@ -2490,7 +2494,8 @@ A press of A is refused, with one buzz of 30 ms and no arc, when:
 - a story or a follow camera owns the camera,
 - a dialog box is up (`SetupBox::GetCurrentActiveBox` `0x00407ED0` reads
   `0x00C4CD20`),
-- the camera input is off (`mode+0x2EC`), or there is a fight (`mode+0x44`),
+- the camera input is off (`mode+0x2EC`), or there is a fight (`mode+0x44`)
+  and `fight_move` is 0 or the view is not the God view,
 - the game's switch for the drag of the land is off: bit 8 of
   `CameraHelp::EnabledFeatures` (section 7),
 - the hand cannot act (a menu, or the game is not in front), or the aim pose
@@ -2832,7 +2837,8 @@ follows each new place of the game camera (15.3).
 | A double click jump | The game's flight, events 0x305 and 0x306 | The mouse: the teleport takes the click. A with `teleport=0`: the view goes to the place of the jump |
 | A load | `GGame::ClearMap` calls `ResetCameraModeNew3` `0x00460B20`, and `GCamera::Load` `0x004433A0` clears the mode stack [V, the calls] | Built again after `ClearMap`. A camera that the load sets later is a new place |
 | The Temple rooms | The game draws from a different camera | The view stands aside and comes back where it was. A game camera that is at a new place then is a set between two updates |
-| The Creature key, a bookmark, a fight | Not read in the binary | A flight is a jump, and a set is a set between two updates |
+| The Creature key, a bookmark | Not read in the binary | A flight is a jump, and a set is a set between two updates |
+| A fight of Creatures | `CameraModeNew3::StartFight` `0x0045A4D0` flies the camera to the fight. Then the mode moves the camera in its updates as the Creatures move [V] | The view stays the player's. A fight that starts more than 6 radii of its arena from the player gives one cut (`creature.md`, section 6.7) |
 
 ### 15.3 The watch
 
@@ -2867,6 +2873,11 @@ of each update:
   or a look point (15.4) that moved 5 percent of the camera distance and
   5 units at the least. The first press of the Temple key moves the camera
   41.7 units back and the focus 2.6 units: the view stays.
+
+- **A fight is not a new place.** With `fight_move=1` the watch drops each
+  move of the camera from the start of the fight mode until `GodAfter` put the
+  camera back over the player's place (`FightHoldsView`). With `fight_move=0`
+  the view goes to the camera of the fight at each rest of that camera.
 
 ### 15.4 The place
 
@@ -3020,8 +3031,8 @@ the fake controller with `fake_controller_front=1`, and a render of 2560 by
 
 - **The view comes back** (15.5) has no run. A story that puts the camera
   back is needed.
-- **A load, a fight and the Creature key** have no run. The watch has no
-  rule of its own for them.
+- **A load and the Creature key** have no run. The watch has no rule of its
+  own for them. A fight has a rule and no run of it.
 - **The Temple key, the Temple rooms, a bookmark, the next town and the key
   for the whole land** are jumps of the game camera, and the view goes to
   each one. In the Temple the God view stands aside, and after the Temple it

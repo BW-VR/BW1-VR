@@ -81,6 +81,8 @@ float HeadPoseScale();
 bool HeadPoseCurrent(float matrix_out[9], float translation_out[3]);
 // script_camera.cpp: a story or a follow camera holds the view.
 bool ScriptCameraStoryOwns();
+// fight_view.cpp: the God view is the player's in a fight.
+bool FightMoves();
 // comfort_camera.cpp: the camera mode, and the move of the immersive view.
 const void* ComfortCameraLastMode();
 void ComfortCameraTeleport(const float delta[3]);
@@ -282,7 +284,8 @@ const char* GameRefuses(bool jump) {
     return "the camera input is off";
   }
   if (*reinterpret_cast<const int32_t*>(mode + kModeFight) != 0) {
-    return "there is a fight";
+    // With fight_move=1 the player moves in a fight.
+    if (!FightMoves()) return "there is a fight";
   }
   if (jump) {
     if (!JumpSwitchOn()) {

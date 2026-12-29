@@ -112,6 +112,18 @@ inline float MapDistance(const float a[3], const float b[3]) {
   return sqrtf(dx * dx + dz * dz);
 }
 
+// THE REACH OF A FIGHT. CameraModeNew3::WantToQuitFight 0x0045A390 ends or
+// refuses the fight mode when the camera is more than 6 radii of the arena
+// away. It also does so past 4.2 radii, when the camera looks at a place more
+// than 3.2 radii away. The place of the player has no look point of its own,
+// so only the first limit counts. scale is the factor of the game: 1 at the
+// start, and 0.75 while a press of the left button lasts.
+const float kReachRadii = 6.0f;
+
+inline bool InReach(float distance, float radius, float scale = 1.0f) {
+  return !(distance > kReachRadii * radius * scale);
+}
+
 // The direction on the map across the line from the camera to a place, with
 // the length 1: x and z. Along x when the camera is straight over the place.
 inline void Across(const float camera[3], const float place[3],

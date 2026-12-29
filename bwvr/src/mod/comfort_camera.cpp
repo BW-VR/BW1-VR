@@ -100,6 +100,9 @@ void TabletopGodLookPoint(const float position[3], const float focus[3],
 void TabletopGodSpawnToggle();
 // hand_direct.cpp: the CHand of the last frame, or null.
 void* HandDirectGameHand();
+// fight_view.cpp: around each update of the player's camera mode.
+void FightViewBeforeUpdate(uint8_t* mode);
+void FightViewAfterUpdate(uint8_t* mode);
 
 namespace {
 
@@ -1785,9 +1788,11 @@ void __fastcall h_ModeUpdate(void* self, void* unused) {
   g_last_mode = mode;
   ++g_mode_updates;
   SpawnTests(mode);
+  FightViewBeforeUpdate(mode);
   WatchBefore(mode);
   ModeUpdate(mode, unused);
   WatchEnd(mode);
+  FightViewAfterUpdate(mode);
 }
 
 bool Hook(uintptr_t address, void* replacement, void** original,

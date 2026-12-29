@@ -106,4 +106,22 @@ inline bool MarkPlace(const float camera[3], const float middle[3],
   return true;
 }
 
+// The distance on the map: x and z only, as the game measures it.
+inline float MapDistance(const float a[3], const float b[3]) {
+  const float dx = b[0] - a[0], dz = b[2] - a[2];
+  return sqrtf(dx * dx + dz * dz);
+}
+
+// The direction on the map across the line from the camera to a place, with
+// the length 1: x and z. Along x when the camera is straight over the place.
+inline void Across(const float camera[3], const float place[3],
+                   float across[2]) {
+  const float d = MapDistance(camera, place);
+  across[0] = 1.0f;
+  across[1] = 0.0f;
+  if (!(d > kTiny)) return;
+  across[0] = (place[2] - camera[2]) / d;
+  across[1] = -(place[0] - camera[0]) / d;
+}
+
 }  // namespace fight_math

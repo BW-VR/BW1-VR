@@ -12970,3 +12970,19 @@ void HandDirectReport() {
   g_picks = g_cleared = g_offers = 0;
   HandExactReport();
 }
+
+// For fight_view.cpp: the capsule of a Creature (CreatureBody), and the
+// player of the last frame (LatchPlayer). HandDirectPlayer is false while the
+// God view does not own the picture, or while a script does.
+bool HandDirectCreatureBody(void* creature, controller_math::Capsule* body) {
+  return CreatureModel(creature) != nullptr && CreatureBody(creature, body);
+}
+
+bool HandDirectPlayer(near_math::PlayerPoints* points) {
+  if (!g_player.valid || !TabletopGodOwnsView() || ScriptCameraOwnerNow() ||
+      CutsceneWindowBarsUp()) {
+    return false;
+  }
+  *points = g_player.points;
+  return true;
+}

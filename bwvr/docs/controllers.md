@@ -918,6 +918,7 @@ The words that act on the first frame of the word only:
 | `aimfar` | Turns the aim of the right hand to the nearest far target. It turns the ray and not the pose: it takes the turn of the preset and of the trim off the pose (section 8). See `grab.md` |
 | `pull` | Steps the right hand 15 cm toward the head center over the frames of the word (`fake_controller_pull_cm`, 1 to 60). The next `pull` steps it back |
 | `aimcmd` | Turns the aim to the middle of the body of the nearest object that a Creature command can act on. `command_test_class` names the class. See `creature.md` |
+| `aimfoe`, `aimmine` | Turns the aim to the body of the other Creature of a fight, or of your Creature, 60 percent up. Before the fight, `aimfoe` takes the Creature of `fight_test`. See `creature.md`, section 6.6 |
 | `aimturn` | Turns the aim by the next step of `fake_controller_turns`. A turn is a step and not a motion. See `creature.md` |
 | `aimtemple` | Turns the aim to the next target of `temple_test_targets` (11.6) |
 | `aimplaces` | Turns the aim to the middle of the next button of `places_test_buttons` on the panel of places (`ui-layer.md`, 22.5) |
@@ -956,7 +957,7 @@ keeps the distance between its steps and its test keys with each start of a
 run: `aim_test_keys`, `near_test_flips`, `text_click_test`,
 `miracle_test_seeds`, `miracle_test_cancel`, `village_test_site`,
 `village_test_workshop`, `village_test_scaffolds`, `village_test_census`,
-`village_test_chants` and `target_glow_test_keys`. A frame of such a key from
+`village_test_chants`, `fight_test` and `target_glow_test_keys`. A frame of such a key from
 N on counts from the frame
 at which the controller first places the Hand, and a frame before N keeps its
 number (`ControllersTestFrame` in `controllers.cpp`, and the pure header

@@ -2018,9 +2018,7 @@ The numbers in these lines are an example: no run had a fight.
 
 ### 6.5 What is not known
 
-- No desktop run reaches a fight. A test save starts at the Creature pens or
-  at the door of the Temple, and the scripted controller cannot start a
-  fight. The math checks have the ray and the place of a mark.
+- No run has the test fight of section 6.6 yet.
 - Whether one size of the mark in front of the body is enough at each place
   of the body: a part of the body that is nearer to the eye than the place of
   the mark can still cut it.
@@ -2030,6 +2028,47 @@ The numbers in these lines are an example: no run had a fight.
 
 The checks in a headset are in `headset-checks.md`, and the checks that a
 desktop run can prove are in `roadmap.md`, R12.
+
+### 6.6 A fight in a desktop run (`fight_test`)
+
+The keys in this section are for tests only. They are off by default.
+
+With `fight_test=N` the mod makes a fight in the loaded game, in memory only
+(`fight_view.cpp`):
+
+1. At frame N it makes a second Creature near your Creature, with the
+   function of the script word `CREATURE_CREATE_RELATIVE_TO_CREATURE`
+   (`0x006F3790` calls `0x004F6610`: cdecl, the Creature, a factor for the
+   size and the strength, a `MapCoords` and the kind of the Creature).
+2. 60 frames later it calls `0x0047B010` on your Creature. That function of
+   the game (thiscall, no argument) finds the nearest other Creature in the
+   list at `0x00C5FCF8`. It teaches the two Creatures each action and each
+   miracle, and it gives your Creature the action 0x15 (fight). In a fight,
+   the same call stops the fight.
+3. The rest is the game: the Creatures meet, the game makes the arena, and
+   `SubStateInitiateFight` `0x005036C0` calls
+   `CameraModeNew3::StartFight` `0x0045A4D0`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `fight_test` | 0 | The frame of the second Creature. 0 makes no fight. The frame counts as a step of the scripted controller does |
+| `fight_test_script` | 0 | 1: the second Creature has the flag of a Creature that a script controls (`+0x24`, `0x400`), as the ogre of Land 4 has. The fight mode then starts at each distance |
+| `fight_test_kind` | 13 | The kind of the second Creature. 13 is the kind that the script of the ogre makes |
+| `fight_test_percent` | 100 | The size and the strength of the second Creature, in percent of yours |
+| `fight_test_distance` | 30 | The distance of the second Creature from yours, in units |
+
+The words `aimfoe` and `aimmine` of the scripted controller turn the aim of
+the right hand to the body of the other Creature and of your Creature.
+
+`creature_recipe.ps1 -Kind fightstart` makes a fight in the test save
+`temple` with no press of a button. Lines to read:
+
+```
+fight test   : the game made a second Creature P of the kind 13 at X Z, 30 units from your Creature ...
+fight test   : the game gives your Creature the order to fight the nearest Creature P, D units away, frame F
+fight test   : your Creature is in the fight, N frames after the order, frame F
+fight view   : the fight mode is on, the arena is P, frame F
+```
 
 ## 7. Tests
 
@@ -2106,7 +2145,8 @@ The math tests are in `bwvr/test/controller_math/` and run with
   with no height, and the height of the place. The marks: the place of a
   mark at 10 units, a large mark that stays at the place of the game, a mark
   at a slant on the line from the camera, the size on the screen in each
-  case, and a mark at the camera.
+  case, and a mark at the camera. The place of the second Creature of
+  `fight_test`.
 - The gift (`village_checks.h`): the reach of the test of the game (15 times
   the size), the reach of the test of the mod at size 0.22 and at size 2,
   `creature_gift_cm=0`, more units in a meter, no scale of the room, and a

@@ -1620,6 +1620,8 @@ const char* const kRetiredKeys[] = {
     "far_test_thrown", "test_script_lock",
     "far_test_tree", "far_test_aim_blends", "far_test_aim_pair",
     "far_test_quest", "far_test_take_gone", "bubble_card_test",
+    "fight_test", "fight_test_script", "fight_test_kind",
+    "fight_test_percent", "fight_test_distance",
     "bubble_card_test_frame", "one_walk_marks_test_frame",
     "eye_clean_test", "eye_clean_test_frame",
     "cull_test_frame", "cull_test_period",

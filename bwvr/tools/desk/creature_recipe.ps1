@@ -27,6 +27,8 @@
 #   creature_recipe.ps1 -Name x25 -Dll <dll> -Kind touch -Set "subtitle_card_test=1"
 #   creature_recipe.ps1 -Name x26 -Dll <dll> -Kind near
 #   creature_recipe.ps1 -Name x27 -Dll <dll> -Kind near -Set "creature_command_near_cm=-1"
+#   creature_recipe.ps1 -Name x28 -Dll <dll> -Kind fightstart
+#   creature_recipe.ps1 -Name x29 -Dll <dll> -Kind fightstart -Set "fight_test_script=1"
 #
 #   creature_recipe.ps1 -Name x9 -Dll <dll> -Kind leash -NewGame
 #
@@ -239,6 +241,16 @@
 #   first shake is too slow too. The leash stays on, and the second grip
 #   from a distance takes it off.
 #
+# -Kind fightstart:
+#   A fight of Creatures (bwvr/docs/creature.md, section 6.6). After two zoom
+#   steps in, the test key fight_test makes a second Creature near your
+#   Creature at frame 900, and the game gives your Creature the order to fight
+#   it 60 frames later. No button is pressed. Pictures at 960, 1300, 1700,
+#   2100 and 2500. The lines "fight test" of the log give the start of the
+#   fight, and "fight view" the fight mode of the game. With
+#   -Set "fight_test_script=1" the second Creature has the script flag, as the
+#   ogre of Land 4 has.
+#
 # What to read in bwvr.log of the run (the folder desk-<Name>):
 #   hand creature: the body of the Creature ...     the body bone before a press
 #   hand pick    : the target is ... (Creature)     the choice at the capsule
@@ -447,6 +459,11 @@ if ($Kind -eq 'stay') {
     $steps = 'look@800+1000 point@860+1 aimfar@890+1 grip@910+6 ' +
              'aimcmd@1000+1 shot@1010+1 trigger@1020+6 shot@1150+1 ' +
              'aimfar@1190+1 grip@1200+300 shot@1560+1 shot@1700+1'
+} elseif ($Kind -eq 'fightstart') {
+    $watch = 0
+    $keys = "fight_test=900;$keys"
+    $steps = 'stick_up@800+10 stick_up@830+10 look@860+1800 point@870+1 ' +
+             'shot@960+1 shot@1300+1 shot@1700+1 shot@2100+1 shot@2500+1'
 } elseif ($Kind -eq 'shake') {
     # Each pull starts 1 frame after the one before it ends. A picture can
     # take 250 ms, and a gap of 0.1 s in the samples ends the row of strokes,
@@ -508,6 +525,11 @@ if ($Kind -eq 'open') {
                '^ui panel     : (creature_panel_linger|creature_panel_over|the Hand is at|the Hand left|the Creature panel (goes|drew|was over))|' +
                '^save card    : |^hooks        : GameOSFile|^hint card    : (hint_card_saving|frame \d+, the game saves|frame \d+, the pointing card now says)|' +
                '^hand pick    : seek plan'
+}
+if ($Kind -like 'fight*') {
+    $pattern = '^fight (test|view)   : |^hand fight   : |^far grab    : a fight|' +
+               '^comfort      : the game moved its own camera|^god view     : the view goes|' +
+               '^controllers  : the fake hand (aims|has nothing)'
 }
 if ($Kind -eq 'ring' -or $Kind -eq 'tie') {
     $pattern = '^creature cmd : (command_look|the aim is on|the Hand is on|the target \w+ has the ring|the trigger|' +

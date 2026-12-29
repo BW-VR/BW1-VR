@@ -151,6 +151,21 @@ inline void FightChecks() {
     Check(!ok, "a mark at the camera: the game's place stays", ok ? 1 : 0,
           0);
   }
+
+  // THE PLACE OF THE SECOND CREATURE OF THE TEST FIGHT (fight_test).
+  {
+    const float eye[3] = {10.0f, 50.0f, 20.0f};
+    const float creature[3] = {40.0f, 0.0f, 60.0f};
+    float across[2];
+    Across(eye, creature, across);
+    Near("the second Creature is across the line from the camera",
+         across[0] * 30.0f + across[1] * 40.0f, 0.0, 1e-4);
+    Near("with a direction of the length 1",
+         across[0] * across[0] + across[1] * across[1], 1.0, 1e-5);
+    Across(creature, creature, across);
+    Near("a camera straight over the Creature: along x", across[0], 1.0,
+         1e-6);
+  }
 }
 
 }  // namespace fight_checks

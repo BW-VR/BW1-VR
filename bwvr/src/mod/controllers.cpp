@@ -133,6 +133,9 @@ float HandDirectFarLimit();
 // the Hand, and in the range of far_grab_max_m from the head), for the word
 // "aimfar", and the wider pick that finds it.
 bool HandDirectSeekFarPoint(float out[3]);
+// fight_view.cpp: the middle of the body of the other Creature of a fight, or
+// of your Creature, for the test words "aimfoe" and "aimmine".
+bool FightViewTestPoint(bool foe, float out[3]);
 void HandDirectWidenFar(int frames, float meters);
 // hand_direct.cpp: whether the pointing grip may grab the world.
 bool HandDirectClaimFree(const char** why);
@@ -357,6 +360,10 @@ enum FakeInput {
   kOrderKey,
   // The word cutkey: the next value of card_hand_cross (hand_cut.cpp).
   kCutKey,
+  // A fight of Creatures: the aim of the right hand turns to the body of the
+  // other Creature of the fight, or of your Creature (fight_view.cpp).
+  kAimFoe,
+  kAimMine,
   kInputCount
 };
 
@@ -373,7 +380,7 @@ const char* const kInputName[kInputCount] = {
     "lmenu",      "layoutkey",  "movekey",    "teleportkey", "promptkey",
     "book",       "lrot",       "aimplaces",  "lstick_click",
     "aimdebug",   "aimmark",    "lstick_half", "anglekey",  "sideskey",
-    "orderkey",   "cutkey"};
+    "orderkey",   "cutkey",      "aimfoe",     "aimmine"};
 
 // The fake hand positions for the word "point", in cm from the head center.
 // A value can have decimals.
@@ -481,6 +488,8 @@ const int kSeekBody = 2;      // "touchc": the Creature's body bone
 const int kSeekFar = 3;       // "aimfar": a far target, to aim at
 const int kSeekCommand = 4;   // "aimcmd": a target of a Creature command
 const int kSeekMark = 5;      // "aimmark": a target of a new bookmark
+const int kSeekFoe = 6;       // "aimfoe": the other Creature of a fight
+const int kSeekMine = 7;      // "aimmine": your Creature
 int g_seek_due_kind = kSeekObject;
 
 struct ScriptStep {
@@ -1050,7 +1059,7 @@ void AimTurnOfPointingHand(float* yaw_left_deg, float* pitch_up_deg);
 // the reach curve backward from the anchor, then the room.
 void Seek(int kind) {
   if (g_last_table && g_seek_due == 0) {
-    if (kind == kSeekFar || kind == kSeekCommand || kind == kSeekMark) {
+    if (kind == kSeekFar || kind >= kSeekCommand) {
       HandDirectWidenFar(3, 6.5f);
     } else {
       HandDirectWidenPick(3);
@@ -1062,14 +1071,17 @@ void Seek(int kind) {
   g_seek_due = 0;
   float world[3];
   const float scale = HeadPoseScale();
-  if (kind == kSeekFar || kind == kSeekCommand || kind == kSeekMark) {
+  if (kind == kSeekFar || kind >= kSeekCommand) {
     // "aimfar": the hand stays where it is, and its aim turns to the object.
     // Only on the table and in the God view, where the room is the table's.
     // "aimcmd" is the same with a target of a Creature command, and
-    // "aimmark" with a target of a new bookmark.
+    // "aimmark" with a target of a new bookmark. "aimfoe" and "aimmine" aim
+    // at a body of the fight of Creatures.
     if (!g_have_last_room || scale <= 0.0f || !g_last_table ||
         !(kind == kSeekFar       ? HandDirectSeekFarPoint(world)
           : kind == kSeekCommand ? CreatureCommandTestPoint(world)
+          : kind == kSeekFoe     ? FightViewTestPoint(true, world)
+          : kind == kSeekMine    ? FightViewTestPoint(false, world)
                                  : BookmarkAimTestPoint(world))) {
       ModLog("controllers  : the fake hand has nothing far to aim at, frame "
              "%llu", g_frame);
@@ -1375,6 +1387,8 @@ void UpdateScript() {
     if (step.input == kAimPlaces && t == step.start) AimPlaces();
     if (step.input == kAimDebug && t == step.start) AimDebug();
     if (step.input == kAimMark && t == step.start) Seek(kSeekMark);
+    if (step.input == kAimFoe && t == step.start) Seek(kSeekFoe);
+    if (step.input == kAimMine && t == step.start) Seek(kSeekMine);
     if (step.input == kPull && t == step.start) {
       // fake_controller_pull_cm (15) toward the head center, or back to
       // where the hand was.

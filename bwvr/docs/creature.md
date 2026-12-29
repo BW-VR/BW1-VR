@@ -2213,6 +2213,42 @@ fight aim    : a press on the other Creature (an attack) P from 1.20 m of the ro
 fight aim    : the aim is on no fighter, frame F
 ```
 
+### 6.10 The gestures of a fight
+
+**What the game asks for [V].** `ProcessPowerUpSystem` `0x005CF300` asks for
+the gestures of a fight when your Creature fights, the interface action is
+0x10 and the left button is up (`0x005CF5A2` to `0x005CF5E7`). Then
+`fn_005CFDE0` tests these gestures while the queue has fewer than 12 moves:
+
+- The special move, with the gesture type at `0x00DA0588`. It goes out as
+  packet 0x22 with the value 4 (`fn_005D3DD0`).
+- Each miracle that the Creature has learned: of the 30 seed types, those with
+  `GSpellSeedInfo+0x18C` not 0 that `KnowsAction` `0x004E2890` accepts. The
+  gesture is the second one of the chain (`+0x104`), with no start. The
+  Creature casts it at the other one (packet 0x5A), so the player does not aim.
+
+A miracle of a Worship Site does not count in a fight.
+
+**What the mod does.** The draw is the draw of a miracle (`miracles.md`): hold
+B and draw with the hand. A moving camera does not clear the path in the fight
+mode, because the mode lets the player draw then (`fn_005CF2D0`). These rules
+keep the path:
+
+- The step of a fight clears the path on each frame with a button down. So
+  with `fight_far=1` a press of the grip or of the trigger does not reach the
+  game while the draw button is down. It must open and close again after the
+  draw.
+- The open hand at the body of your Creature holds no button in a fight.
+- A short press of B with the hand still opens the spell book. A draw moves
+  the hand more than 5 cm, so its end is no tap.
+
+Lines to read:
+
+```
+gesture      : the game asked for: R shape, S shape. It matched 1 time. It cleared the ring 0 times during the draw (0 with the camera moving).
+fight view   : the queue got a move outside of a press on a Creature (a gesture, a move to the land, or the Creature by itself). It has 1 moves, frame F
+```
+
 ## 7. Tests
 
 ### 7.1 The math tests

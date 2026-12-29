@@ -3920,6 +3920,20 @@ void PumpButtons(ULONGLONG now) {
                "the grab, frame %llu", kButtonName[b], g_frame);
       }
     }
+    // THE DRAW IN A FIGHT (fight_far=1). The step of a fight clears the path
+    // of the gesture on each frame with a button down, and the game asks for
+    // no gesture while its left button is down. A hand that draws can close
+    // the grip a little. So a press waits until the draw button is up.
+    if (want && g_gesture_held && FightTakesPress()) {
+      want = false;
+      g_button[b].need_up = true;
+      if (g_event_logs < kMaxEventLogs) {
+        ++g_event_logs;
+        ModLog("controllers  : the %s button is held back from the game while "
+               "a gesture is drawn in a fight, frame %llu", kButtonName[b],
+               g_frame);
+      }
+    }
     if (b == kLeft && usable && g_jump_control) want = g_jump_left;
     if (want) next |= static_cast<uint8_t>(1u << b);
   }

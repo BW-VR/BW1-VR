@@ -236,8 +236,9 @@ struct FightLog {
   uint64_t foe_frame;
   bool said_no_mode;
   int no_mode_buttons;
+  int queue;            // the moves in the queue after the last frame
 };
-FightLog g_log = {-1, -1, 0, nullptr, 0, false, 0, false, 0};
+FightLog g_log = {-1, -1, 0, nullptr, 0, false, 0, false, 0, 0};
 int g_event_lines = 0;
 const int kMaxEventLines = 400;
 int g_place_lines = 0;
@@ -564,6 +565,7 @@ int __fastcall h_FightStep(void* self, void* unused) {
   g_log.buttons = buttons;
   g_log.result = result;
   g_log.step_frame = frame;
+  g_log.queue = queue_after;
   return answer;
 }
 
@@ -630,6 +632,15 @@ void LogMode(const uint8_t* mode, uint64_t frame) {
       }
     }
   }
+  // A drawn gesture puts its move in the queue outside of the step.
+  const uint8_t* model = Model(OwnCreature());
+  const int queue = model != nullptr ? Read<int32_t>(model, kModelQueue) : 0;
+  if (queue > g_log.queue && EventRoom()) {
+    ModLog("fight view   : the queue got a move outside of a press on a "
+           "Creature (a gesture, a move to the land, or the Creature by "
+           "itself). It has %d moves, frame %llu", queue, frame);
+  }
+  g_log.queue = queue;
   if ((frame - g_fight_frame) % kPlaceFrames == kPlaceFrames - 1 &&
       g_place_lines < kMaxPlaceLines) {
     ++g_place_lines;
@@ -834,6 +845,7 @@ void FightViewAfterUpdate(uint8_t* mode) {
       g_fight_frame = frame;
       g_log.status = 0;
       g_log.action = -1;
+      g_log.queue = 0;
       float place[3] = {0.0f, 0.0f, 0.0f}, radius = 0.0f;
       const void* arena = Read<void*>(mode, kModeArena);
       char player[160] = "";

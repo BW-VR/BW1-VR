@@ -19,6 +19,11 @@
 // (gesture_sheet_math::CellOf). The mod reads the files of the game folder
 // once, and keeps no copy.
 //
+// IN A FIGHT OF CREATURES (gesture_sheet_fight=1) the game asks for other
+// gestures: the special move, and each miracle that your Creature has
+// learned, each with one gesture and no start (fight_view.cpp). The sheet
+// then shows these.
+//
 // While the draw button is down, or the game shows a picture that goes on
 // from a drawn gesture, the palm shows the row of the game's live pictures
 // (gesture_panel.cpp) and not the sheet.
@@ -28,6 +33,8 @@
 //   gesture_sheet=1          0: no sheet. The palm shows the row of the
 //                            game's pictures, or opens the book with
 //                            spell_book_palm=1
+//   gesture_sheet_fight=1    0: in a fight the sheet shows the miracles of
+//                            the Worship Sites too
 //   gesture_sheet_test_save=0  N: saves the first N pictures of the sheet as
 //                            bwvr-sheet-NNNNN.bmp (a test key)
 //   gesture_sheet_test_frame=0  a test key: from this frame of the scripted
@@ -46,6 +53,7 @@
 #include "card_scroll.h"
 #include "controllers.h"
 #include "cutscene_window.h"
+#include "fight_view.h"
 #include "gesture_panel.h"
 #include "gesture_panel_math.h"
 #include "gesture_sheet.h"
@@ -75,6 +83,7 @@ const int kGestureTypes = 24;
 
 bool g_read = false;
 bool g_on = true;
+bool g_fight = true;
 int g_save = 0;
 int g_saved = 0;
 uint64_t g_test_frame = 0;
@@ -137,9 +146,14 @@ void ReadSettings() {
   if (g_read) return;
   g_read = true;
   g_on = IniKey("gesture_sheet", 1) != 0;
+  g_fight = IniKey("gesture_sheet_fight", 1) != 0;
   g_save = IniKey("gesture_sheet_test_save", 0);
   const int test = IniKey("gesture_sheet_test_frame", 0);
   g_test_frame = test > 0 ? static_cast<uint64_t>(test) : 0;
+  ModLog("gesture sheet: gesture_sheet_fight=%d: in a fight of Creatures the "
+         "sheet shows %s", g_fight ? 1 : 0,
+         g_fight ? "the gestures of the fight"
+                 : "the miracles of the Worship Sites");
   ModLog("gesture sheet: gesture_sheet=%d: %s", g_on ? 1 : 0,
          g_on ? "the palm of the hand that does not point shows the gesture "
                 "pictures of the game for each miracle of the Worship Sites, "
@@ -149,8 +163,11 @@ void ReadSettings() {
 
 // --- what the sheet shows ---------------------------------------------------
 
+const int kSeedAgain = -1;
+const int kSeedSpecial = -2;
+
 struct Row {
-  int seed;           // the seed type, or -1 for the row of "again"
+  int seed;           // the seed type, kSeedAgain or kSeedSpecial
   int count;          // the gestures of the chain
   int gesture[kMostGestures];
 };
@@ -159,6 +176,8 @@ struct Look {
   int rows;
   Row row[kMostRows];
   bool no_site;
+  bool fight;         // the gestures of a fight: each row has one, with no
+                      // start
 };
 
 bool SameLook(const Look& a, const Look& b) {
@@ -168,6 +187,27 @@ bool SameLook(const Look& a, const Look& b) {
 void BuildLook(Look* look) {
   memset(look, 0, sizeof(*look));
   int seeds[kMostRows];
+  int special = 0, gestures[kMostRows];
+  const int learned =
+      g_fight ? FightViewGestures(&special, seeds, gestures, kMostRows - 1)
+              : -1;
+  if (learned >= 0) {
+    look->fight = true;
+    if (special > 0 && special < kGestureTypes) {
+      Row& r = look->row[look->rows++];
+      r.seed = kSeedSpecial;
+      r.count = 1;
+      r.gesture[0] = special;
+    }
+    for (int i = 0; i < learned; ++i) {
+      if (gestures[i] >= kGestureTypes) continue;
+      Row& r = look->row[look->rows++];
+      r.seed = seeds[i];
+      r.count = 1;
+      r.gesture[0] = gestures[i];
+    }
+    return;
+  }
   const int found = SpellBookSiteMiracles(seeds, kMostRows - 1);
   look->no_site = found < 0;
   for (int i = 0; i < found; ++i) {
@@ -181,7 +221,7 @@ void BuildLook(Look* look) {
   const int again = *reinterpret_cast<const int32_t*>(kAgainType);
   if (look->rows > 0 && again > 0 && again < kGestureTypes) {
     Row& r = look->row[look->rows++];
-    r.seed = -1;
+    r.seed = kSeedAgain;
     r.count = 1;
     r.gesture[0] = again;
   }
@@ -350,12 +390,15 @@ void Raster(const Look& look) {
                    DT_CENTER | DT_VCENTER, 2, "gesture sheet title");
     RECT note = {16, h / 2, w - 16, h - 6};
     text_fit::Draw(g_dc,
-                   look.no_site ? L"You have no Worship Site"
+                   look.fight     ? L"Your Creature knows no miracle"
+                   : look.no_site ? L"You have no Worship Site"
                                 : L"Your Worship Site has no miracle",
                    note, DT_CENTER | DT_VCENTER, 2, "gesture sheet note");
   } else {
     RECT band = {16, 2, w - 16, title_px};
-    text_fit::Draw(g_dc, L"Gestures of the miracles", band,
+    text_fit::Draw(g_dc,
+                   look.fight ? L"Gestures of the fight"
+                              : L"Gestures of the miracles", band,
                    DT_CENTER | DT_VCENTER, 1, "gesture sheet title");
   }
   SelectObject(g_dc, g_name_font);
@@ -369,6 +412,8 @@ void Raster(const Look& look) {
                 static_cast<LONG>((middle + 0.5f * kRowM) * ppm)};
     const wchar_t* name = look.row[r].seed >= 0
                               ? SpellBookSeedName(look.row[r].seed)
+                          : look.row[r].seed == kSeedSpecial
+                              ? L"Special move"
                               : L"Again: the last miracle";
     text_fit::Draw(g_dc, name, box, DT_LEFT | DT_VCENTER, 2,
                    "gesture sheet name");
@@ -393,8 +438,9 @@ void Raster(const Look& look) {
     RowAt(l, r, &left, &middle);
     const Row& row = look.row[r];
     for (int k = 0; k < row.count; ++k) {
-      // The row of "again" has its one picture where the gestures start.
-      const int slot = row.seed >= 0 ? k : 1;
+      // The row of "again" and the rows of a fight have one picture, where the
+      // gestures start.
+      const int slot = row.seed >= 0 && !look.fight ? k : 1;
       float mx = 0.0f, side = 0.0f;
       PictureAt(slot, &mx, &side);
       DrawGesture(row.gesture[k], (left + mx - 0.5f * side) * ppm,
@@ -433,6 +479,21 @@ void Raster(const Look& look) {
   ModLog("gesture sheet: a new picture of the sheet, %d by %d px for %.1f by "
          "%.1f cm, %d rows in %d columns, took %.2f ms", w, h,
          l.width_m * 100.0f, l.height_m * 100.0f, look.rows, l.columns, ms);
+  if (look.fight) {
+    char text[256] = "";
+    size_t used = 0;
+    for (int r = 0; r < look.rows; ++r) {
+      const int n = _snprintf_s(text + used, sizeof(text) - used, _TRUNCATE,
+                                "%s%ls (gesture %d)", r > 0 ? ", " : "",
+                                look.row[r].seed == kSeedSpecial
+                                    ? L"special move"
+                                    : SpellBookSeedName(look.row[r].seed),
+                                look.row[r].gesture[0]);
+      if (n < 0) break;
+      used += static_cast<size_t>(n);
+    }
+    ModLog("gesture sheet: the gestures of the fight: %s", text);
+  }
   if (g_saved < g_save) {
     ++g_saved;
     EyeCaptureSaveUi("sheet", ControllersFrameCount(), 1, g_pixels,
@@ -474,6 +535,17 @@ void GestureSheetChange(const char* by) {
   ReadSettings();
   g_on = !g_on;
   ModLog("gesture sheet: %s: gesture_sheet=%d", by, g_on ? 1 : 0);
+}
+
+int GestureSheetFightValue() {
+  ReadSettings();
+  return g_fight ? 1 : 0;
+}
+
+void GestureSheetFightChange(const char* by) {
+  ReadSettings();
+  g_fight = !g_fight;
+  ModLog("gesture sheet: %s: gesture_sheet_fight=%d", by, g_fight ? 1 : 0);
 }
 
 void GestureSheetFrame() {
@@ -546,9 +618,9 @@ void GestureSheetFrame() {
   }
   if (show != g_showing && LogRoom()) {
     if (show) {
-      ModLog("gesture sheet: the sheet of %d rows shows over the %s palm, "
+      ModLog("gesture sheet: the sheet of %d rows%s shows over the %s palm, "
              "%.1f by %.1f cm, frame %llu", g_drawn.rows,
-             left ? "left" : "right", g_layout.width_m * 100.0f,
+             g_drawn.fight ? " of the fight" : "", left ? "left" : "right", g_layout.width_m * 100.0f,
              g_layout.height_m * 100.0f, frame);
     } else {
       ModLog("gesture sheet: the sheet does not show: %s, frame %llu", why,

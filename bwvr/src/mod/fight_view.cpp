@@ -157,6 +157,22 @@ typedef bool(__fastcall* WantToQuitFn)(void* self, void* unused, float x,
                                        float focus_y, float focus_z,
                                        float scale);
 WantToQuitFn o_WantToQuit = nullptr;
+// The gestures of a fight, fn_005CFDE0 (docs/creature.md, section 6.10).
+const uintptr_t kSpecialGesture = 0x00DA0588;
+const uintptr_t kSeedInfoTable = 0x00D9D678;  // GSpellSeedInfo: 30 of them
+const int kSeedInfoSize = 0x190;
+const int kSeedTypes = 30;
+const int kInfoGesture = 0x104;       // the gesture of the miracle
+const int kInfoMagic = 0x124;
+const int kInfoFight = 0x18C;         // not 0: a Creature casts it in a fight
+const int kCreatureMind = 0x164;
+const int kMindKnows = 0x1A9FC;       // CreatureActionsKnownAbout
+// CreatureActionsKnownAbout::KnowsAction: thiscall (int, int), ret 8.
+const uintptr_t kKnowsAction = 0x004E2890;
+const uint8_t kKnowsActionBytes[8] = {0x8B, 0x44, 0x24, 0x04,
+                                      0x8B, 0x44, 0xC1, 0x08};
+typedef int(__fastcall* KnowsActionFn)(void* self, void* unused, int group,
+                                       int action);
 // The step of the interface action of a fight: thiscall on GInterface, no
 // argument, ret (docs/creature.md, section 6.1).
 const uintptr_t kFightStep = 0x005D4AC0;
@@ -1012,6 +1028,40 @@ bool FightViewHalo(FarDraw* out) {
   out->units_per_meter = g_aim.units;
   out->target = g_aim.creature;
   return true;
+}
+
+int FightViewGestures(int* special, int seeds[], int gestures[], int most) {
+  static const bool known =
+      SameBytes(kKnowsAction, kKnowsActionBytes, sizeof(kKnowsActionBytes));
+  *special = 0;
+  const void* own = g_was_fight ? OwnCreature() : nullptr;
+  if (own == nullptr || Model(own) == nullptr) return -1;
+  *special = *reinterpret_cast<const int32_t*>(kSpecialGesture);
+  uint8_t* mind = Read<uint8_t*>(own, kCreatureMind);
+  if (!known || mind == nullptr || IsBadReadPtr(mind + kMindKnows, 0x20)) {
+    return 0;
+  }
+  int count = 0;
+  for (int seed = 0; seed < kSeedTypes && count < most; ++seed) {
+    const uint8_t* info = reinterpret_cast<const uint8_t*>(
+        kSeedInfoTable + seed * kSeedInfoSize);
+    const int gesture = Read<int32_t>(info, kInfoGesture);
+    if (Read<int32_t>(info, kInfoFight) == 0 || gesture <= 0 ||
+        gesture == *special) {
+      continue;
+    }
+    // The game takes the first miracle with the gesture.
+    bool seen = false;
+    for (int i = 0; i < count; ++i) seen = seen || gestures[i] == gesture;
+    if (seen || reinterpret_cast<KnowsActionFn>(kKnowsAction)(
+                    mind + kMindKnows, nullptr, 1,
+                    Read<int32_t>(info, kInfoMagic)) == 0) {
+      continue;
+    }
+    seeds[count] = seed;
+    gestures[count++] = gesture;
+  }
+  return count;
 }
 
 // One line in each report window with a press in a fight.

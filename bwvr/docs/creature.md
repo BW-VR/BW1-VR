@@ -2242,9 +2242,13 @@ keep the path:
 - A short press of B with the hand still opens the spell book. A draw moves
   the hand more than 5 cm, so its end is no tap.
 
+The sheet over the palm shows these gestures while the fight mode is on
+(`gesture_sheet_fight=1`, `miracles.md`, "The sheet of the gestures").
+
 Lines to read:
 
 ```
+gesture sheet: the gestures of the fight: special move (gesture N), ...
 gesture      : the game asked for: R shape, S shape. It matched 1 time. It cleared the ring 0 times during the draw (0 with the camera moving).
 fight view   : the queue got a move outside of a press on a Creature (a gesture, a move to the land, or the Creature by itself). It has 1 moves, frame F
 ```

@@ -13,5 +13,8 @@ bool GestureSheetOn();
 // The switch of the debug page (debug_menu.cpp): gesture_sheet.
 int GestureSheetValue();
 void GestureSheetChange(const char* by);
+// gesture_sheet_fight: in a fight the sheet has the gestures of the fight.
+int GestureSheetFightValue();
+void GestureSheetFightChange(const char* by);
 // controllers.cpp, once a report window.
 void GestureSheetReport();

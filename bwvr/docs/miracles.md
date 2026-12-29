@@ -1728,6 +1728,15 @@ three. A sheet of 6 miracles and "again" is 25 cm high.
 With no Worship Site the sheet says "No miracle to cast now" and "You have
 no Worship Site".
 
+**In a fight of Creatures** (`gesture_sheet_fight=1`). The game asks for
+other gestures in a fight (`creature.md`, section 6.10). While the fight mode
+is on, the sheet has the title "Gestures of the fight", the row "Special
+move", and a row for each miracle that your Creature has learned. Each row
+has one gesture, because a gesture of a fight has no start. The game takes the
+first miracle with a gesture, so each gesture has one row. A sheet has 14 rows
+at the most. With `gesture_sheet_fight=0` the sheet shows the miracles of the
+Worship Sites in a fight too.
+
 **The pictures of the game [V].** The game draws a gesture picture from two
 textures of 256 by 256 pixels, `data\textures\S_Gesture0.raw` and
 `S_Gesture1.raw` (RGB), each with an alpha file (`S_Gesture0a.raw`,
@@ -2072,6 +2081,7 @@ so the plain game has no flat band.
 | `spell_book_b` | 1 | 1: a tap of B (the second face button of the pointing hand, at most `miracle_cancel_ms` and 5 cm) opens and closes the book while no miracle is in the Hand. 0: B does not open the book |
 | `spell_book_palm` | 0 | 1: the palm that turns up opens the book, and the sheet of the gestures does not show at rest. 0: the palm does not open the book |
 | `gesture_sheet` | 1 | 1: the palm that turns up at rest shows the sheet of the gestures. 0: no sheet, and the palm shows the row of the game's pictures |
+| `gesture_sheet_fight` | 1 | 1: in a fight the sheet shows the special move and the miracles that your Creature has learned. 0: the miracles of the Worship Sites, as at other times |
 | `gesture_sheet_test_save` | 0 | A test key: N saves the first N pictures of the sheet as `bwvr-sheet-NNNNN.bmp` |
 | `gesture_sheet_test_frame` | 0 | A test key: from this frame of the scripted controller the sheet shows for 300 frames, also with the palm down |
 | `gesture_panel` | 1 | 0: no row over the palm. The game draws its gesture pictures at the corner of its screen, and the headset does not show them |

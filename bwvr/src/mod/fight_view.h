@@ -28,3 +28,9 @@ int FightViewRays(const void* object,
                   float origins[fight_math::kPressRays][3],
                   float directions[fight_math::kPressRays][3]);
 void FightViewRayResult(int hit);
+
+// For the sheet over the palm (gesture_sheet.cpp): the gestures that the game
+// asks for in a fight. special gets the gesture of the special move, and
+// seeds and gestures the miracles that your Creature has learned, each
+// gesture one time. The count of the miracles, or -1 with no fight mode.
+int FightViewGestures(int* special, int seeds[], int gestures[], int most);

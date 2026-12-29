@@ -2046,7 +2046,9 @@ fight view   : a press of the right button in the fight on the other Creature P 
 
 ### 6.5 What is not known
 
-- No run has the test fight of section 6.6 yet.
+- No run has the test fight of section 6.6 yet. Not known: the time from the
+  order to the fight, the length of the fight, and the frame of a good
+  `-FightAt`.
 - Whether one size of the mark in front of the body is enough at each place
   of the body: a part of the body that is nearer to the eye than the place of
   the mark can still cut it.
@@ -2097,6 +2099,40 @@ fight test   : the game gives your Creature the order to fight the nearest Creat
 fight test   : your Creature is in the fight, N frames after the order, frame F
 fight view   : the fight mode is on, the arena is P, frame F
 ```
+
+`creature_recipe.ps1 -Kind fight` has the same start, and then the player
+acts in the fight: an attack with the grip and with the trigger, a block, the
+walk, a turn, two zoom steps, a grab of the world, a teleport, two draws, and
+one more attack. The frames count from `-FightAt` (1800), which must be after
+the start of the fight. With `fake_controller_gestures=fight` the draws trace
+the first template of each gesture of this fight: the special move, then a
+miracle that the Creature knows.
+
+```
+creature_recipe.ps1 -Name x30 -Dll <dll> -Kind fight
+creature_recipe.ps1 -Name x31 -Dll <dll> -Kind fight -Set "fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
+```
+
+Run each one also with `fight_test_script=1` in `-Set`. With that flag the
+game starts the fight mode at each distance, so the run with the keys at 0
+shows the view and the presses in the fight mode. With no flag it shows
+whether the game refuses the mode. When the game refuses it, the rows from
+"The view stays" to "The sheet" mean nothing for the keys at 0, because these
+rules read the fight mode.
+
+| Part | Keys at 1 | Keys at 0 |
+| --- | --- | --- |
+| The fight mode (no flag) | `the game starts the fight mode` and `the fight mode is on` | `the game REFUSES the fight mode` when the game camera is past the limit, then `the fight mode is off (state N), so no press and no gesture` |
+| An attack from a distance | `fight aim    : a press on the other Creature (an attack)`, then `makes an attack` | No line `fight aim    : a press`. The press says `on the land`, or `the right button press started off view` |
+| A block | `makes a block` | The press says `on the land` |
+| The view stays | No line `god view     : the view goes to the game camera` after the start of the fight | One such line at each rest of the camera of the fight |
+| The walk | `the walk with the stick starts`, then `stopped` | `the stick of the other hand does not move you: the camera is not the player's now` |
+| The turn | `god view     : turned left`, then `right` | `the snap turn is refused` |
+| The grab | `grab         : released (` with no `a fight holds the camera` | `released (a fight holds the camera)`, or no anchor |
+| The teleport | `A is up, so go to`, or a reason of the land | `A is refused: there is a fight` |
+| A draw | `the game asked for` names the gesture of the trace, `It matched 1 time`, then `the queue got a move outside of a press` | The same with the flag. With no fight mode the game does not ask for the gesture |
+| The sheet | `gesture sheet: the gestures of the fight:` | No such line |
+| The end | `comfort      : the fight is over`, and no `the view goes` after it | |
 
 ### 6.7 The player moves in a fight (`fight_move`)
 
@@ -2367,6 +2403,7 @@ creature_recipe.ps1 -Name <run> -Dll <dll> -Kind wide
 creature_recipe.ps1 -Name <run> -Dll <dll> -Kind walkstay
 creature_recipe.ps1 -Name <run> -Dll <dll> -Kind shake
 creature_recipe.ps1 -Name <run> -Dll <dll> -Kind touch -Set "subtitle_card_test=1"
+creature_recipe.ps1 -Name <run> -Dll <dll> -Kind fight
 ```
 
 The kind `touch` is the stroke and the slap with the open hand (section

@@ -83,6 +83,7 @@ bool ControllersFarRay(float origin[3], float direction[3], float* units,
                        float eye[3]);
 bool ControllersAimAllowed(const char** why);
 uint64_t ControllersFrameCount();
+void ControllersFightTraces(const int types[], int count);
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame);
 
 namespace {
@@ -585,6 +586,17 @@ int __fastcall h_FightStep(void* self, void* unused) {
   return answer;
 }
 
+int GesturesOf(const void* own, int* special, int seeds[], int gestures[],
+               int most);
+
+// A test: the scripted hand gets the gestures of this fight for the word
+// "trace", with the special move first (fake_controller_gestures=fight).
+void GiveTestGestures() {
+  int types[8], seeds[7];
+  const int learned = GesturesOf(OwnCreature(), &types[0], seeds, &types[1], 7);
+  if (learned >= 0) ControllersFightTraces(types, 1 + learned);
+}
+
 // The lines of a fight with no fight mode: the Creatures fight, and the game
 // takes no press and no gesture for the fight.
 void LogNoMode(const uint8_t* mode, uint64_t frame) {
@@ -598,6 +610,7 @@ void LogNoMode(const uint8_t* mode, uint64_t frame) {
              foe ? "your Creature is in a fight"
                  : "your Creature is in no fight now", frame);
     }
+    if (foe) GiveTestGestures();
   }
   if (!foe || g_was_fight) return;
   if (!g_log.said_no_mode && frame > g_log.foe_frame + 60) {
@@ -1030,11 +1043,14 @@ bool FightViewHalo(FarDraw* out) {
   return true;
 }
 
-int FightViewGestures(int* special, int seeds[], int gestures[], int most) {
+namespace {
+
+// The gestures of a fight of this Creature: see FightViewGestures.
+int GesturesOf(const void* own, int* special, int seeds[], int gestures[],
+               int most) {
   static const bool known =
       SameBytes(kKnowsAction, kKnowsActionBytes, sizeof(kKnowsActionBytes));
   *special = 0;
-  const void* own = g_was_fight ? OwnCreature() : nullptr;
   if (own == nullptr || Model(own) == nullptr) return -1;
   *special = *reinterpret_cast<const int32_t*>(kSpecialGesture);
   uint8_t* mind = Read<uint8_t*>(own, kCreatureMind);
@@ -1062,6 +1078,13 @@ int FightViewGestures(int* special, int seeds[], int gestures[], int most) {
     gestures[count++] = gesture;
   }
   return count;
+}
+
+}  // namespace
+
+int FightViewGestures(int* special, int seeds[], int gestures[], int most) {
+  return GesturesOf(g_was_fight ? OwnCreature() : nullptr, special, seeds,
+                    gestures, most);
 }
 
 // One line in each report window with a press in a fight.

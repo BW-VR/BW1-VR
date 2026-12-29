@@ -599,6 +599,7 @@ void ParsePoints(const char* text, T (*points)[3], int* count) {
 // the first bytes of the next two ints, and five more numbers. See
 // docs/miracles.md, "Storage".
 const long kJtyRecord = 0x640 + 7 * 4;
+const long kJtyType = 0x644;  // the byte with the gesture type
 
 void AddTracePoint(int trace, float x, float y) {
   if (g_trace_points[trace] >= kMaxTracePoints) return;
@@ -609,10 +610,13 @@ void AddTracePoint(int trace, float x, float y) {
   cm[2] = kTraceCenterCm[2];
 }
 
+// fake_controller_gestures=fight: the templates come from the fight.
+bool TracesFromFight() { return strcmp(g_fake.gestures, "fight") == 0; }
+
 void LoadTraces(const char* list) {
   g_trace_count = 0;
   g_traces_used = 0;
-  if (list[0] == 0) return;
+  if (list[0] == 0 || strcmp(list, "fight") == 0) return;
   FILE* file = nullptr;
   if (fopen_s(&file, "Data\\Gestures.jty", "rb") != 0 || file == nullptr) {
     ModLog("controllers  : the fake hand cannot read Data\\Gestures.jty");
@@ -6178,6 +6182,36 @@ uint64_t ControllersFrameCount() { return g_frame; }
 // the script, the number is `frame`.
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame) {
   return CountedFrame(frame, key_frame);
+}
+
+// The gesture types of a fight, for the word "trace" of the scripted hand
+// (fake_controller_gestures=fight, a test). Each type gets its first template
+// in the file of the game, in the order of the list.
+void ControllersFightTraces(const int types[], int count) {
+  if (g_fake.mode == 0 || !TracesFromFight()) return;
+  FILE* file = nullptr;
+  if (fopen_s(&file, "Data\\Gestures.jty", "rb") != 0 || file == nullptr) {
+    ModLog("controllers  : the fake hand cannot read Data\\Gestures.jty");
+    return;
+  }
+  int32_t total = 0;
+  if (fread(&total, 4, 1, file) != 1) total = 0;
+  char list[64] = "";
+  for (int i = 0; i < count && i < kMaxTraces; ++i) {
+    for (int32_t index = 0; index < total; ++index) {
+      uint8_t type = 0;
+      if (fseek(file, 4 + index * kJtyRecord + kJtyType, SEEK_SET) != 0 ||
+          fread(&type, 1, 1, file) != 1) {
+        break;
+      }
+      if (type != types[i]) continue;
+      const size_t used = strlen(list);
+      sprintf_s(list + used, sizeof(list) - used, "%d ", index);
+      break;
+    }
+  }
+  fclose(file);
+  LoadTraces(list);
 }
 
 // For the land drag probe: the pointing grip and the head in the

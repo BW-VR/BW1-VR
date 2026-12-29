@@ -29,6 +29,10 @@
 #   creature_recipe.ps1 -Name x27 -Dll <dll> -Kind near -Set "creature_command_near_cm=-1"
 #   creature_recipe.ps1 -Name x28 -Dll <dll> -Kind fightstart
 #   creature_recipe.ps1 -Name x29 -Dll <dll> -Kind fightstart -Set "fight_test_script=1"
+#   creature_recipe.ps1 -Name x30 -Dll <dll> -Kind fight
+#   creature_recipe.ps1 -Name x31 -Dll <dll> -Kind fight -Set "fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
+#   creature_recipe.ps1 -Name x32 -Dll <dll> -Kind fight -Set "fight_test_script=1"
+#   creature_recipe.ps1 -Name x33 -Dll <dll> -Kind fight -Set "fight_test_script=1;fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
 #
 #   creature_recipe.ps1 -Name x9 -Dll <dll> -Kind leash -NewGame
 #
@@ -251,6 +255,29 @@
 #   -Set "fight_test_script=1" the second Creature has the script flag, as the
 #   ogre of Land 4 has.
 #
+# -Kind fight:
+#   The start of the kind "fightstart", and then the player acts in the fight.
+#   The frames of these steps count from -FightAt (1800). When the log says
+#   that the fight starts later, give a larger -FightAt.
+#     20    the aim on the other Creature, and the grip (an attack)
+#     80    the same with the trigger
+#     140   the aim on your Creature, and the grip (a block)
+#     200   the sheet of the gestures for 300 frames, saved as a picture
+#     220   the walk stick for 60 frames
+#     310   one turn to the left, and at 340 one turn back
+#     380   one zoom step in, and at 420 one step out
+#     460   the left grip for 60 frames, and the left hand moves 10 cm
+#     550   the aim 40 degrees to the side of your Creature, and A (teleport)
+#     640   the special move, drawn with B down
+#     870   the first miracle that the Creature knows, drawn with B down
+#     1100  the aim on the other Creature, and the grip, after the draws
+#   The mod takes the templates of the two draws from the fight
+#   (fake_controller_gestures=fight). No picture comes in a press or a draw,
+#   because its frame can take 250 ms and the controller then lets go of its
+#   buttons. The two Creatures have the same strength, so the fight can end
+#   before the last steps: read the line "your Creature is in no fight now".
+#   What each line proves is in bwvr/docs/creature.md, section 6.6.
+#
 # What to read in bwvr.log of the run (the folder desk-<Name>):
 #   hand creature: the body of the Creature ...     the body bone before a press
 #   hand pick    : the target is ... (Creature)     the choice at the capsule
@@ -286,6 +313,7 @@ param(
     [int]$Seconds = 0,
     [int]$Minutes = 115,
     [string]$Save = 'temple',
+    [int]$FightAt = 1800,
     [switch]$NewGame
 )
 $sp = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -464,6 +492,28 @@ if ($Kind -eq 'stay') {
     $keys = "fight_test=900;$keys"
     $steps = 'stick_up@800+10 stick_up@830+10 look@860+1800 point@870+1 ' +
              'shot@960+1 shot@1300+1 shot@1700+1 shot@2100+1 shot@2500+1'
+} elseif ($Kind -eq 'fight') {
+    $new = 120
+    $watch = 0
+    $f = $FightAt
+    $keys = "fight_test=900;fake_controller_gestures=fight;fake_controller_turns=40,0,0;" +
+            "fake_controller_left_points=-16,-30,50 -16,-30,40;" +
+            "gesture_sheet_test_frame=$($f + 200);gesture_sheet_test_save=2;$keys"
+    # The head looks at the fight for the presses. It looks straight ahead for
+    # the draws, because the plane of a draw faces the head.
+    $steps = "stick_up@800+10 stick_up@830+10 look@860+$($f - 240) point@870+1 shot@960+1 shot@$($f)+1 " +
+             "aimfoe@$($f + 20)+1 grip@$($f + 32)+12 " +
+             "aimfoe@$($f + 80)+1 trigger@$($f + 92)+12 " +
+             "aimmine@$($f + 140)+1 grip@$($f + 152)+12 shot@$($f + 190)+1 " +
+             "lstick_up@$($f + 220)+60 shot@$($f + 295)+1 " +
+             "stick_left@$($f + 310)+10 stick_right@$($f + 340)+10 " +
+             "stick_up@$($f + 380)+10 stick_down@$($f + 420)+10 " +
+             "lpoint@$($f + 450)+1 lgrip@$($f + 460)+60 lpoint@$($f + 490)+1 " +
+             "aimmine@$($f + 540)+1 aimturn@$($f + 550)+1 a@$($f + 560)+30 shot@$($f + 610)+1 " +
+             "trace@$($f + 640)+200 b@$($f + 646)+170 " +
+             "trace@$($f + 870)+200 b@$($f + 876)+170 " +
+             "point@$($f + 1080)+1 look@$($f + 1082)+90 " +
+             "aimfoe@$($f + 1100)+1 grip@$($f + 1112)+12 shot@$($f + 1160)+1"
 } elseif ($Kind -eq 'shake') {
     # Each pull starts 1 frame after the one before it ends. A picture can
     # take 250 ms, and a gap of 0.1 s in the samples ends the row of strokes,
@@ -496,6 +546,8 @@ $o | Where-Object { "$_" -cnotmatch '^RUN DONE' }
 if (-not (Test-BwvrVerdict $o 'RUN DONE')) { exit 2 }
 $log = Join-Path $sp "desk-$Name\bwvr.log"
 if (-not (Test-Path $log)) { "no log at $log"; exit 1 }
+# The most lines of the log in the output.
+$most = 80
 $pattern = '^hand creature: (the body of|a press|the Creature state|the hand of|a stroke|a slap|a hard slap|the press ends)|' +
            '^hand pick    : the target is|^hand press   : the grip pressed on|' +
            '^far grab    : (the grip closed|the grip opened|the hand cannot)|^creature stay: |' +
@@ -527,9 +579,14 @@ if ($Kind -eq 'open') {
                '^hand pick    : seek plan'
 }
 if ($Kind -like 'fight*') {
-    $pattern = '^fight (test|view)   : |^hand fight   : |^far grab    : a fight|' +
-               '^comfort      : the game moved its own camera|^god view     : the view goes|' +
-               '^controllers  : the fake hand (aims|has nothing)'
+    $pattern = '^fight (test|view)   : |^fight aim    : |^hand fight   : |^far grab    : a fight|' +
+               '^comfort      : (the game moved its own camera|the fight is over|the snap turn is refused|turned )|' +
+               '^god view     : (the view goes|turned |zoomed |the walk with the stick (starts|stopped))|' +
+               '^grab         : (an anchor|released)|^teleport     : A is |' +
+               '^controllers  : (the fake hand (aims|has no|traces|will trace)|the \w+ button |the stick of the other hand)|' +
+               '^gesture sheet: the gestures|^gesture      : (the draw (starts|ends)|the game asked|the path)|' +
+               '^creature cmd : the trigger'
+    $most = 250
 }
 if ($Kind -eq 'ring' -or $Kind -eq 'tie') {
     $pattern = '^creature cmd : (command_look|the aim is on|the Hand is on|the target \w+ has the ring|the trigger|' +
@@ -551,6 +608,6 @@ if ($Kind -eq 'walk') {
 }
 Get-Content $log | Where-Object { $_ -match $pattern } | ForEach-Object {
     $_.Substring(0, [Math]::Min(300, $_.Length))
-} | Select-Object -First 80
+} | Select-Object -First $most
 "RUN DONE"
 exit 0

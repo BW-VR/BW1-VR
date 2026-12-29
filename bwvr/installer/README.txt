@@ -1198,14 +1198,35 @@ off when you do not want it to, set leash_shake_mps=1.0 in bwvr.ini.
 The default is 0.6, the speed of each move in meters a second. The
 value 0 turns the shake off.
 
-In a fight of Creatures, put your hand on a Creature and close the
-grip. On the other Creature this is an attack at the place of your
-hand. On your Creature it is a block at that place. Glowing stars show
-that place on the body. In a fight, the grip from a distance does not
-change the leash and does not make your Creature stay. Set
-fight_grip=0 in bwvr.ini to turn this off. Set fight_mark_depth=0 to
-show the stars as the plain game does: half way between your eyes and
-the Creature.
+In a fight of Creatures, stay near the fight and point at a Creature.
+A gold glow shows which one you point at. Then close the grip or press
+the trigger:
+
+- On the other Creature this is an attack. Point high, at the middle
+  or low to choose where it hits.
+- On your Creature it is a block.
+- When you point at no Creature, your Creature moves to the place
+  under your hand.
+
+You can also put your hand on a Creature and close the grip. Glowing
+stars show the place of the hit on the body. Do not press again and
+again: your Creature does the moves one after the other.
+
+You can walk, turn, zoom, teleport and move the land in a fight.
+
+For the special move, hold B and draw its gesture in the air. Open
+your grip first. Turn the palm of your left hand up to see the gesture
+of the special move, and of each miracle that your Creature knows. In
+a fight, only these gestures work. The miracles of your Worship Sites
+do not.
+
+These settings are in bwvr.ini and in the debug window. Each one is on
+with 1 and off with 0: fight_far (the attack from a distance),
+fight_move (you can move in a fight), fight_near (the fight starts
+when you are near) and gesture_sheet_fight (the gestures of the fight
+on the sheet). Set fight_grip=0 to turn off the attack at the place of
+your hand. Set fight_mark_depth=0 to show the stars as the plain game
+does: half way between your eyes and the Creature.
 
 
 HAPTICS

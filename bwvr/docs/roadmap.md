@@ -849,6 +849,14 @@ game as it is.
       point, and the aim line (`creature_command_near_cm`,
       `creature_command_line`): `creature_recipe.ps1 -Kind near`, with 4 and
       with -1.
+    - A fight of Creatures (`creature.md`, section 6): the test fight with
+      and with no script flag, the fight mode by the place of the player, the
+      attack and the block from a distance, the walk, the turn, the zoom, the
+      grab and the teleport in the fight, the special move and a learned
+      miracle, and the view after the fight: `creature_recipe.ps1 -Kind
+      fight`, with the new keys at 1 and at 0. Also not run: the marks at
+      their depth (`fight_mark_depth`) and the press at the Hand
+      (`fight_grip`) in a fight.
   - The village:
     - The fish of a fish farm: the halo, the grip in the fish and the far
       grab (B36). Needs a recipe.
@@ -905,7 +913,8 @@ game as it is.
       sun with `sun_glare` 0 and 1, and 2 hides the glare. Needs a recipe
       with head steps: `temple_run.ps1 -NoEnter` with `sky_test_hour=13`.
     - The merge of draw calls (`draw_merge_test=1`) in a fight of Creatures:
-      0 eye passes with a different checksum. Needs a recipe with a fight.
+      0 eye passes with a different checksum: `creature_recipe.ps1 -Kind
+      fight`.
 - **R13. A fault of a desktop script.** `temple_run.ps1 -SaveTest` with
   `menu_room_test=1` makes no save: the start dialog of the new game stays
   up, and the ring does not open.

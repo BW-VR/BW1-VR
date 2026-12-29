@@ -139,9 +139,21 @@ want.
     of the aim is too bright, too faint or in the way, its end on the land
     shakes, or a tap sends the Creature to a place that is not its end.
 
+16. **A fight of Creatures.** Start a fight and walk around it. Aim at the
+    other Creature and close the grip, high, middle and low, and aim at your
+    Creature to block. Draw the special move with B down. Wrong: the view
+    moves and you did not move it, you cannot reach a good place, the aim
+    takes the wrong Creature when the two are close, an attack is hard to
+    aim at a height, the gold mark is hard to see, or a special move that
+    looks right does nothing. Turn the palm up in the fight. Wrong: a
+    gesture on the sheet that does nothing in the fight, or a sheet that is
+    hard to read. The fight with the ogre of Land 4 is the best test. When
+    the ogre starts it far from you, the view goes to the fight in one cut.
+    Wrong: you do not know where you are after the cut.
+
 ### Miracles
 
-16. **The spell book, the sheet and the row of gestures.** Open the book
+17. **The spell book, the sheet and the row of gestures.** Open the book
     with a tap of B, pull a miracle out, and let one spring back. Turn the
     palm up to see the sheet of the gestures, and hold B to see the row
     over the palm. Wrong: a book, a sheet or a row that is hard to read or
@@ -150,7 +162,7 @@ want.
     page beside a pulled orb, an orb that is not in its socket of the
     scroll, or a gold socket under the hand that is not clear at arm length. The pointing hand must show whole in front of the page when it
     is in front, with no edge of page over it or band of land beside it.
-17. **A gesture and a cast.** Draw miracles in the air, draw a circle on the
+18. **A gesture and a cast.** Draw miracles in the air, draw a circle on the
     land with the ray for Storm or a shield, point the ray of an Explosion
     at the land and press, and try the switch "Gesture point" (debug page,
     Miracles). Take a miracle out with a shake and with a tap of B. Wrong: a
@@ -158,13 +170,13 @@ want.
     a different size or place on the land, a ray, a trail or the ring of the
     Explosion on the land that is hard to see or hard to aim, or a way out
     that acts by accident or not at all.
-18. **Water on a fire.** Set a house on fire with a Fireball, and pour Water
+19. **Water on a fire.** Set a house on fire with a Fireball, and pour Water
     on it. Wrong: the fire does not go out, the pour looks wrong, a second
     hand, or a red flow on the hand that looks wrong or is not on your hand.
 
 ### The Temple
 
-19. **The rooms of the Temple.** Come in, turn, tilt and lean the head, go
+20. **The rooms of the Temple.** Come in, turn, tilt and lean the head, go
     through doors, point at things, and look down at the pool of the hall.
     Wrong: a room that turns or tilts with the head, a room of a wrong size,
     one dark eye, a pace that is too fast or too slow, a move at the pool, a
@@ -174,7 +186,7 @@ want.
 
 ### Menus and cards
 
-20. **The menus, the keyboard, the ring and its sheets.** Open the game menu
+21. **The menus, the keyboard, the ring and its sheets.** Open the game menu
     and the ring, type the name of a god, add a bookmark from the sheet of
     the places with the ray and the grip, go to it, choose a leash on the
     sheet of the leashes, and turn the head while a menu is open. Wrong: an
@@ -192,7 +204,7 @@ want.
     Settings window from page 2 of the ring. Wrong: a label or a value that
     is hard to read, text that shimmers when the head moves, or models on the tab Controls that do not look like
     your controllers, with leaders or boxes that are hard to follow.
-21. **The cards and the subtitles.** Read the hint cards at the wrist and the
+22. **The cards and the subtitles.** Read the hint cards at the wrist and the
     subtitle card while the hands work. Wrong: low contrast or a shimmer, a
     faint line around a card, a card that covers a hand or often changes side, a prompt that is late or
     stays too long, a subtitle card that moves while the head moves, a
@@ -205,21 +217,21 @@ want.
 
 ### All through the play
 
-22. **The picture in both eyes.** Look for a fault in one eye only: a faint
+23. **The picture in both eyes.** Look for a fault in one eye only: a faint
     old picture, a flash of lightning, a flicker or a black frame. Also look
     at the edge of the view in a fast turn of the head, and turn the head at
     the load of a saved game. Wrong: a fault in one eye, black at the edge,
     or a picture that does not turn with the head at a load.
-23. **The sound.** Listen while you play. Wrong: a Creature that sounds at
+24. **The sound.** Listen while you play. Wrong: a Creature that sounds at
     the height of your ears and not below, a sea that turns with the view, a
     sound hard in one ear, a sound that lags a fast turn, a click or a cut, a
     loop that stops, or a cue that is too loud.
-24. **The view for videos** (`video_view=1`). Record a short video of the
+25. **The view for videos** (`video_view=1`). Record a short video of the
     game window with OBS while you play. Wrong: corner marks that you
     cannot see or that disturb the play, a video that shakes, a video that
     cuts off what you look at, or a card, the ring or a panel that is not
     in the video or not where you saw it.
-25. **Smooth edges.** Look at roofs, trees and the coast, near and far.
+26. **Smooth edges.** Look at roofs, trees and the coast, near and far.
     Wrong: edges that still crawl when your head moves, trees with a halo,
     or trees that get thinner with distance.
 
@@ -358,7 +370,13 @@ agents: the log does not tell the item yet.
   Gods' Playground and the mother of `FollowUs`. Log: `scripts      :` gives
   each question of a script about the player. Needs a log line: a script
   that asks the same question for more than 60 s and gets the same answer.
-- **A fight of Creatures** (B32). Log: `hand fight   :` and `fight marks  :`.
+- **A fight of Creatures** (B32). Log: `fight view   :` gives the start and
+  the end of the fight mode, each press with what it makes, and the distance
+  of the player. `fight aim    :` gives the target of the aim and the ray of
+  each press. `hand fight   :` and `fight marks  :` give the press at the Hand
+  and the marks. After a draw, `gesture      : the game asked for` says
+  whether it matched. A line with `REFUSES` or `no move of the fight` in a
+  fight that the player is near is a fault.
 - **The land point of a command.** Log: the line of a press says `The arc of
   the press meets`, not `has no land point`.
 - **The sound stream.** Log: `audio mixer  : QMixer writes the stream`, with
@@ -388,7 +406,7 @@ agents: the log does not tell the item yet.
 
 This section says what each miracle does in the plain game, so that a
 player and a desktop run can compare the mod with it. The owner checks one
-miracle (check 21, Water on a fire). Each line "To prove" is for a desktop
+miracle (check 19, Water on a fire). Each line "To prove" is for a desktop
 run (`roadmap.md`, R12): the effect is in the game state or in the eye
 pictures.
 
@@ -485,7 +503,7 @@ land in front of you, and the mod removes these orbs before each save.
   the drops take it under the temperature at which it burns in 4 to 7
   drops, and no flames stay on it. A pile of wood and trees beside it, which
   the pour does not reach, burn on (`miracles.md`, "Water on a fire").
-- **The owner's check.** Check 21 of "What the owner checks".
+- **The owner's check.** Check 19 of "What the owner checks".
 - **To prove.** Water on a field and on a forest changes their growth.
 
 ### Food ("Horn of Plenty")

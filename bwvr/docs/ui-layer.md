@@ -2592,7 +2592,7 @@ ring and presses a toggle, both arrows of a switch of three values, the
 arrows of "Flight time", a tab, the stick, the thumb, the track and Close,
 and closes the window with B and with the menu button.
 
-The check in a headset is in `headset-checks.md`, check 23.
+The check in a headset is in `headset-checks.md`, check 21.
 
 ## 24. The VR Settings window and the welcome page
 

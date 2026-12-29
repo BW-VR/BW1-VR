@@ -1035,9 +1035,9 @@ const Switch kSwitches[] = {
      "spell_book_palm", SpellBookPalmValue, SpellBookPalmChange, L"off|on"},
     {kGroupMiracles, L"Gesture sheet", L"The palm shows the gestures",
      "gesture_sheet", GestureSheetValue, GestureSheetChange, L"off|on"},
-    {kGroupMiracles, L"Fight sheet", L"What the sheet shows in a fight",
+    {kGroupMiracles, L"Fight sheet", L"What the palm shows in a fight",
      "gesture_sheet_fight", GestureSheetFightValue, GestureSheetFightChange,
-     L"miracles|fight"},
+     L"game row|sheet"},
     {kGroupMiracles, L"Book ring", L"The miracles of the book on a ring",
      "spell_book_ring", SpellBookRingValue, SpellBookRingChange,
      L"rows|ring"},
@@ -1705,8 +1705,8 @@ const wchar_t* const kTips[] = {
     L"On: the palm that turns up shows how to draw each miracle of your "
     L"Worship Sites, with the pictures of the game. Off: no sheet.",
     // Fight sheet
-    L"Fight: in a fight the palm shows the special move and the miracles that "
-    L"your Creature knows. Miracles: it shows those of your Worship Sites.",
+    L"Sheet: in a fight the palm shows the special move and the miracles that "
+    L"your Creature knows, with names. Game row: the pictures of the game.",
     // Book ring
     L"Ring: up to 6 miracles on a ring, the first at the upper left, and the "
     L"seals Back and Next in its middle. Rows: rows of 3, the seals below.",

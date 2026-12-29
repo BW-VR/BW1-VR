@@ -22,7 +22,9 @@
 // IN A FIGHT OF CREATURES (gesture_sheet_fight=1) the game asks for other
 // gestures: the special move, and each miracle that your Creature has
 // learned, each with one gesture and no start (fight_view.cpp). The sheet
-// then shows these.
+// then shows these. The game shows its own pictures of these gestures in the
+// whole fight, with no names. They are the row of the palm while the player
+// draws.
 //
 // While the draw button is down, or the game shows a picture that goes on
 // from a drawn gesture, the palm shows the row of the game's live pictures
@@ -33,8 +35,8 @@
 //   gesture_sheet=1          0: no sheet. The palm shows the row of the
 //                            game's pictures, or opens the book with
 //                            spell_book_palm=1
-//   gesture_sheet_fight=1    0: in a fight the sheet shows the miracles of
-//                            the Worship Sites too
+//   gesture_sheet_fight=1    0: in a fight the palm shows the row of the
+//                            game's pictures
 //   gesture_sheet_test_save=0  N: saves the first N pictures of the sheet as
 //                            bwvr-sheet-NNNNN.bmp (a test key)
 //   gesture_sheet_test_frame=0  a test key: from this frame of the scripted
@@ -151,9 +153,9 @@ void ReadSettings() {
   const int test = IniKey("gesture_sheet_test_frame", 0);
   g_test_frame = test > 0 ? static_cast<uint64_t>(test) : 0;
   ModLog("gesture sheet: gesture_sheet_fight=%d: in a fight of Creatures the "
-         "sheet shows %s", g_fight ? 1 : 0,
-         g_fight ? "the gestures of the fight"
-                 : "the miracles of the Worship Sites");
+         "palm shows %s", g_fight ? 1 : 0,
+         g_fight ? "the sheet with the gestures of the fight"
+                 : "the row of the game's pictures");
   ModLog("gesture sheet: gesture_sheet=%d: %s", g_on ? 1 : 0,
          g_on ? "the palm of the hand that does not point shows the gesture "
                 "pictures of the game for each miracle of the Worship Sites, "
@@ -526,6 +528,10 @@ bool GestureSheetOn() {
   return g_atlas_ok && !g_raster_failed;
 }
 
+bool GestureSheetFights() {
+  return GestureSheetOn() && g_fight && FightModeOn() && !SpellBookPalmOn();
+}
+
 int GestureSheetValue() {
   ReadSettings();
   return g_on ? 1 : 0;
@@ -620,15 +626,22 @@ void GestureSheetFrame() {
     if (show) {
       ModLog("gesture sheet: the sheet of %d rows%s shows over the %s palm, "
              "%.1f by %.1f cm, frame %llu", g_drawn.rows,
-             g_drawn.fight ? " of the fight" : "", left ? "left" : "right", g_layout.width_m * 100.0f,
+             g_drawn.fight ? " of the fight" : "", left ? "left" : "right",
+             g_layout.width_m * 100.0f,
              g_layout.height_m * 100.0f, frame);
     } else {
       ModLog("gesture sheet: the sheet does not show: %s, frame %llu", why,
              frame);
     }
   }
+  // A test asks for the sheet: the log says why it does not come.
+  if (test_now && !show && !g_showing && strcmp(why, g_hide_why) != 0 &&
+      LogRoom()) {
+    ModLog("gesture sheet: gesture_sheet_test_frame asks for the sheet, and it "
+           "does not show: %s, frame %llu", why, frame);
+  }
   g_showing = show;
-  g_hide_why = why;
+  g_hide_why = test_now ? why : "";
 }
 
 void GestureSheetReport() {

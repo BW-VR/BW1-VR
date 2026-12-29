@@ -2021,7 +2021,7 @@ hand fight   : N interface steps of a press of the fight on a Creature at the Ha
 fight marks  : N draws of a mark of a fight went to the place of the mark and 0 stayed where the game puts them, this window. The last one moved 4.81 units, to 9.62 units from the camera
 ```
 
-The numbers in these lines are an example: no run had a fight.
+The numbers in these lines are an example.
 
 `fight_view.cpp` logs the fight itself, one line for each event:
 
@@ -2046,9 +2046,16 @@ fight view   : a press of the right button in the fight on the other Creature P 
 
 ### 6.5 What is not known
 
-- No run has the test fight of section 6.6 yet. Not known: the time from the
-  order to the fight, the length of the fight, and the frame of a good
-  `-FightAt`.
+- The real fight with the ogre of Land 4 has no run. The test fight has
+  Creatures of the size 0.22 and 0.32, and the arena has a radius of 12.6
+  units. The fight of a large Creature has an arena of up to 60 units.
+- The one cut to a script fight that starts out of reach has no run. The test
+  fight starts at the player.
+- The test fight does not end in the time of the run, so the end of the fight
+  mode has no run: the game camera that goes back over the player's place,
+  and the view after it.
+- In a script fight the game takes a drawn gesture with the keys at 0 too. So
+  the cause of a gesture that fails in such a fight is not known.
 - Whether one size of the mark in front of the body is enough at each place
   of the body: a part of the body that is nearer to the eye than the place of
   the mark can still cut it.
@@ -2082,7 +2089,7 @@ With `fight_test=N` the mod makes a fight in the loaded game, in memory only
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `fight_test` | 0 | The frame of the second Creature. 0 makes no fight. The frame counts as a step of the scripted controller does |
-| `fight_test_script` | 0 | 1: the second Creature has the flag of a Creature that a script controls (`+0x24`, `0x400`), as the ogre of Land 4 has. The fight mode then starts at each distance |
+| `fight_test_script` | 0 | 1: the second Creature gets the flag of a Creature that a script controls (`+0x24`, `0x400`) when the fight starts, as the ogre of Land 4 has. The fight mode then starts at each distance. The flag comes that late because a Creature with the flag and no script does not go to the fight |
 | `fight_test_kind` | 13 | The kind of the second Creature. 13 is the kind that the script of the ogre makes |
 | `fight_test_percent` | 100 | The size and the strength of the second Creature, in percent of yours |
 | `fight_test_distance` | 30 | The distance of the second Creature from yours, in units |
@@ -2103,10 +2110,11 @@ fight view   : the fight mode is on, the arena is P, frame F
 `creature_recipe.ps1 -Kind fight` has the same start, and then the player
 acts in the fight: an attack with the grip and with the trigger, a block, the
 walk, a turn, two zoom steps, a grab of the world, a teleport, two draws, and
-one more attack. The frames count from `-FightAt` (1800), which must be after
-the start of the fight. With `fake_controller_gestures=fight` the draws trace
-the first template of each gesture of this fight: the special move, then a
-miracle that the Creature knows.
+one more attack with each button from farther away. The frames count from
+`-FightAt` (1800), which must be after the start of the fight. With
+`fake_controller_gestures=fight` the draws trace the first template of each
+gesture of this fight: the special move, then a miracle that the Creature
+knows.
 
 ```
 creature_recipe.ps1 -Name x30 -Dll <dll> -Kind fight
@@ -2179,8 +2187,8 @@ The game asks it at these times:
 - `StartFight` asks with the factor 1. With a yes there is no fight mode, so
   no press and no gesture is a move of the fight. When one of the Creatures
   has the flag of a script, the mode starts at each distance.
-- `Update` asks with the factor 0.75 while the left button is down. A yes ends
-  the fight mode.
+- `Update` asks with the factor 0.75 (`0x0045BB36`). A yes ends the fight mode
+  when the left button is down (`+0x8C`, bit 1).
 
 `Update` also has a second start. It starts the mode of a fight that goes on
 when the camera and its look point are in the arena for one second.
@@ -2189,8 +2197,10 @@ In the God view the game camera is about 257 units on the map from the
 player's place. With a radius of 39 units, 6 radii are 234 units.
 
 **What the mod does.** With `fight_near=1`, while the God view owns the
-picture, `h_WantToQuit` (`fight_view.cpp`) gives the answer of 6 radii times
-the factor for the player. The place of the player is the nearest of the head
+picture, `h_WantToQuit` (`fight_view.cpp`) gives the answer of 6 radii for the
+player, with no factor. The trigger is the left button, and it is a move of the
+fight. So a press on the target of the aim (section 6.9) never ends the fight,
+and a different press ends it only past 6 radii. The place of the player is the nearest of the head
 and the hands on the map, as for the script words about the camera
 (`god-view.md`, section 16.3). The player has no look point, so the second
 limit does not count. The mod also makes the second start: when the player is
@@ -2224,11 +2234,12 @@ buttons of the mouse do in the plain game.
 - **The record.** The Creature goes into the pick record after each eye pass
   and before the interface step (`FightViewKeepRecord`).
 - **The press.** The game calls its ray test for the press. The mod gives it
-  up to 6 rays, and the first one that hits the mesh is the press
+  up to 14 rays, and the first one that hits the mesh is the press
   (`fight_math::PressRays`): the ray of the aim, then rays from the same hand
   to the axis of the body at that height, a little over and under it and at
-  the middle, and last the ray of a press at the Hand. So the height of the
-  aim gives the attack: high, middle or low.
+  the middle, and the ray of a press at the Hand. So the height of the aim
+  gives the attack: high, middle or low. The last 8 rays go low and to the two
+  sides of the axis, for a Creature that bends, jumps or lies on the land.
 - **The land.** With the aim on no fighter the record holds no Creature, and a
   press is the move of your Creature to the land under the Hand's point.
 - **The view.** A press on the target acts also when the Hand's point is out

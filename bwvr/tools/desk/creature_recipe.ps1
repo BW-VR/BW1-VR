@@ -271,6 +271,8 @@
 #     640   the special move, drawn with B down
 #     870   the first miracle that the Creature knows, drawn with B down
 #     1100  the aim on the other Creature, and the grip, after the draws
+#     1190  the same with the trigger. The place is then past 4.5 radii of the
+#           arena, where the game ends a fight at a press of the left button
 #   The mod takes the templates of the two draws from the fight
 #   (fake_controller_gestures=fight). No picture comes in a press or a draw,
 #   because its frame can take 250 ms and the controller then lets go of its
@@ -512,8 +514,9 @@ if ($Kind -eq 'stay') {
              "aimmine@$($f + 540)+1 aimturn@$($f + 550)+1 a@$($f + 560)+30 shot@$($f + 610)+1 " +
              "trace@$($f + 640)+200 b@$($f + 646)+170 " +
              "trace@$($f + 870)+200 b@$($f + 876)+170 " +
-             "point@$($f + 1080)+1 look@$($f + 1082)+90 " +
-             "aimfoe@$($f + 1100)+1 grip@$($f + 1112)+12 shot@$($f + 1160)+1"
+             "point@$($f + 1080)+1 look@$($f + 1082)+180 " +
+             "aimfoe@$($f + 1100)+1 grip@$($f + 1112)+12 shot@$($f + 1160)+1 " +
+             "aimfoe@$($f + 1190)+1 trigger@$($f + 1202)+12 shot@$($f + 1240)+1"
 } elseif ($Kind -eq 'shake') {
     # Each pull starts 1 frame after the one before it ends. A picture can
     # take 250 ms, and a gap of 0.1 s in the samples ends the row of strokes,

@@ -209,7 +209,7 @@ inline void FightChecks() {
     AimAtBody(hand, ahead, base, height, radius, &at);
     const int rays = PressRays(hand, ahead, base, height, radius, at.nearest,
                                origins, directions);
-    Check(rays == kPressRays, "a press from a distance has 6 rays", rays,
+    Check(rays == kPressRays, "a press from a distance has 14 rays", rays,
           kPressRays);
     Near("the first one is the aim", directions[0][2], 1.0, 1e-6);
     float worst = 0.0f;
@@ -218,6 +218,20 @@ inline void FightChecks() {
       if (off > worst) worst = off;
     }
     Near("each has the length 1", worst, 0.0, 1e-5);
+    // A Creature that lies on the land: a ray passes the axis under 0.15 of
+    // the height, and the rays of the sides pass it at 0.7 of the radius.
+    float lowest = 1e30f, widest = 0.0f;
+    for (int i = 0; i < rays; ++i) {
+      if (i == 5) continue;  // the ray of a press at the Hand
+      const float t = (base[2] - origins[i][2]) / directions[i][2];
+      const float y = origins[i][1] + t * directions[i][1];
+      const float x = fabsf(origins[i][0] + t * directions[i][0] - base[0]);
+      if (y < lowest) lowest = y;
+      if (x > widest) widest = x;
+    }
+    Near("the lowest ray is at 0.12 of the height", (lowest - base[1]) / height,
+         0.12, 0.01);
+    Near("the side rays pass at 0.7 of the radius", widest / radius, 0.7, 0.02);
     Check(PressRays(hand, ahead, base, 0.0f, radius, at.nearest, origins,
                     directions) == 0,
           "a body with no height gives no ray", 0, 0);
@@ -231,6 +245,14 @@ inline void FightChecks() {
     Check(!InReach(180.0f, 39.0f, 0.75f),
           "with a button of the fight down, 180 units is out of reach (175.5)",
           0, 0);
+    Check(!LeftFight(180.0f, 39.0f, 0.75f, false),
+          "a trigger on the land at 180 units does not end the fight", 0, 0);
+    Check(LeftFight(240.0f, 39.0f, 0.75f, false),
+          "a trigger on the land at 240 units ends the fight", 1, 1);
+    Check(!LeftFight(240.0f, 39.0f, 0.75f, true),
+          "a trigger on the target of the aim never ends the fight", 0, 0);
+    Check(LeftFight(240.0f, 39.0f, 1.0f, true),
+          "no fight mode starts at 240 units", 1, 1);
   }
 }
 

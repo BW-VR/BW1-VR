@@ -437,7 +437,10 @@ void GesturePanelFrame() {
   void* items[kMaxList];
   const int count = List(items);
   LogList(items, count, frame);
-  g_goes_on = count > 0 && GoesOn(items, count);
+  // In a fight the game shows its pictures all the time, and each one counts as
+  // a picture that goes on. The sheet of the fight has the same gestures with
+  // their names, so it keeps the palm.
+  g_goes_on = count > 0 && GoesOn(items, count) && !GestureSheetFights();
   GestureInput gesture;
   g_draw_held = ControllersGestureInput(&gesture) && gesture.button_down;
 

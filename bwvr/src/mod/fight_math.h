@@ -125,6 +125,18 @@ inline bool InReach(float distance, float radius, float scale = 1.0f) {
   return !(distance > kReachRadii * radius * scale);
 }
 
+// THE ANSWER TO THE GAME (fight_near=1): whether the player left the fight.
+// The game asks with the factor 1 at the start and with 0.75 in each update,
+// and a yes in an update ends the fight mode when the left button is down. The
+// trigger is that button, and it is a move of the fight. So a press on the
+// target of the aim never ends the fight, and each other press ends it only
+// past the full reach.
+inline bool LeftFight(float distance, float radius, float scale,
+                      bool on_target) {
+  if (scale < 1.0f && on_target) return false;
+  return !InReach(distance, radius);
+}
+
 // The direction on the map across the line from the camera to a place, with
 // the length 1: x and z. Along x when the camera is straight over the place.
 inline void Across(const float camera[3], const float place[3],
@@ -205,10 +217,13 @@ inline int PickFighter(const bool have[2], const BodyAim aim[2], int current) {
 // THE RAYS OF A PRESS FROM A DISTANCE. The game needs a ray that hits the mesh
 // of the Creature, and a mesh has gaps: the ray can go between two legs. So
 // the first ray is the aim, and the next ones go to the axis of the body: at
-// the height of the aim, a little over and under it, and at the middle. The
-// last one is the ray of a press at the Hand (BodyRay), for an aim that starts
-// in the body. The first ray that hits is the press. The count is the answer.
-const int kPressRays = 6;
+// the height of the aim, a little over and under it, and at the middle. Then
+// comes the ray of a press at the Hand (BodyRay), for an aim that starts in
+// the body. The capsule stands upright, but a Creature in a fight bends, jumps
+// and lies on the land. So the last rays go low, and to the two sides of the
+// axis at 0.7 of the radius. The first ray that hits is the press. The count
+// is the answer.
+const int kPressRays = 14;
 
 inline int PressRays(const float origin[3], const float direction[3],
                      const float base[3], float height, float radius,
@@ -241,6 +256,29 @@ inline int PressRays(const float origin[3], const float direction[3],
   if (BodyRay(base, height, radius, origin, origin, origins[count],
               directions[count])) {
     ++count;
+  }
+  // The direction on the map across the line from the hand to the body.
+  float across[2];
+  Across(origin, base, across);
+  const float low[3] = {nearest[1], base[1] + 0.3f * height,
+                        base[1] + 0.12f * height};
+  for (int k = 0; k < 3; ++k) {
+    for (int side = 0; side < 3; ++side) {
+      // The axis at the height of the aim has its ray above.
+      if (k == 0 && side == 0) continue;
+      const float shift =
+          side == 0 ? 0.0f : (side == 1 ? 0.7f : -0.7f) * radius;
+      const float v[3] = {base[0] + across[0] * shift - origin[0],
+                          low[k] - origin[1],
+                          base[2] + across[1] * shift - origin[2]};
+      const float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+      if (!(d > kTiny)) continue;
+      for (int i = 0; i < 3; ++i) {
+        origins[count][i] = origin[i];
+        directions[count][i] = v[i] / d;
+      }
+      ++count;
+    }
   }
   return count;
 }

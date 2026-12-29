@@ -10,6 +10,9 @@ void GestureSheetFrame();
 // row of the gestures shows only while the player draws a gesture or a chain
 // goes on.
 bool GestureSheetOn();
+// gesture_panel.cpp: true in a fight of Creatures while the sheet has the
+// gestures of the fight. Then the row shows only while the player draws.
+bool GestureSheetFights();
 // The switch of the debug page (debug_menu.cpp): gesture_sheet.
 int GestureSheetValue();
 void GestureSheetChange(const char* by);

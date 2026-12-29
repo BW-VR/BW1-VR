@@ -592,7 +592,10 @@ struct Halo {
   const Style* style;
 };
 
-int Halos(Halo out[5]) {
+// One place for each of the targets below.
+const int kMaxHalos = 6;
+
+int Halos(Halo out[kMaxHalos]) {
   int n = 0;
   FarDraw d, c, m;
   bool same = false;
@@ -650,7 +653,7 @@ int Halos(Halo out[5]) {
 // The halos, once in each eye pass of a frame. A target whose mesh glows has
 // no halo (target_glow=1).
 void DrawHalo() {
-  Halo halos[5];
+  Halo halos[kMaxHalos];
   const int count = Halos(halos);
   if (count == 0) return;
   int eye = -1;
@@ -991,7 +994,7 @@ void HandGlowDraw() {
 // influence stops the press.
 int HandGlowTargets(TargetGlowMark* out, int max) {
   int n = 0;
-  Halo halos[5];
+  Halo halos[kMaxHalos];
   const int count = Halos(halos);
   for (int i = 0; i < count && n < max; ++i) {
     if (halos[i].draw.target == nullptr) continue;

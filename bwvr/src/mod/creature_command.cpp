@@ -566,7 +566,8 @@ bool Active(Facts* f) {
   float at[3];
   bool by_controller = false;
   // In a fight the trigger is the left button of the fight (fight_far=1).
-  if (FightTakesPress() || !HandDirectHandPosition(at, &by_controller) || !by_controller) {
+  if (FightTakesPress() ||
+      !HandDirectHandPosition(at, &by_controller) || !by_controller) {
     memset(f, 0, sizeof(*f));
     return false;
   }

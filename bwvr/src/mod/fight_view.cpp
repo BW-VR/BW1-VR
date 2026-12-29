@@ -466,20 +466,45 @@ bool __fastcall h_WantToQuit(void* self, void* unused, float x, float y,
       PlayerFrom(place, &distance) < 0) {
     return game;
   }
-  const bool quit = !fight_math::InReach(distance, radius, scale);
+  const bool quit =
+      fight_math::LeftFight(distance, radius, scale, AimLive());
   ++g_quit_asks;
   if (quit != game) ++g_quit_other;
+  // The game asks in each update, so a line comes only with a new answer.
   static int said = 0;
-  if ((quit || quit != game) && said < 40 &&
-      (g_quit_other <= 4 || quit)) {
+  static int said_answer = -1;
+  const int answer = (quit ? 1 : 0) + (game ? 2 : 0) + (scale < 1.0f ? 4 : 0);
+  const bool news = answer != said_answer;
+  said_answer = answer;
+  if (news && (quit || quit != game) && said < 40) {
     ++said;
     ModLog("fight view   : the game asks if the camera left the fight. The "
            "camera of the game gives %s, and you at %.1f units (the limit is "
            "%.1f) give %s (fight_near=1), frame %llu", game ? "yes" : "no",
-           distance, fight_math::kReachRadii * radius * scale,
+           distance, fight_math::kReachRadii * radius,
            quit ? "yes" : "no", ControllersFrameCount());
   }
   return quit;
+}
+
+// fight_test_script=1: the second Creature gets the flag of a Creature that a
+// script controls. It gets it at the start of the fight, because a Creature
+// with the flag and no script does not go to the fight.
+void TestScriptFlag(const void* arena) {
+  if (!g_test.script || g_test.creature == nullptr || arena == nullptr) return;
+  for (int i = 0; i < 2; ++i) {
+    if (Read<void*>(arena, kArenaCreatures + 4 * i) != g_test.creature) {
+      continue;
+    }
+    uint16_t* flags = reinterpret_cast<uint16_t*>(
+        static_cast<uint8_t*>(g_test.creature) + kThingFlags);
+    if ((*flags & kThingFlagScript) != 0) return;
+    *flags |= kThingFlagScript;
+    ModLog("fight test   : the second Creature %p has the script flag now "
+           "(fight_test_script=1), frame %llu", g_test.creature,
+           ControllersFrameCount());
+    return;
+  }
 }
 
 // The game starts the fight mode, or its camera is too far away and it does
@@ -491,6 +516,7 @@ void __fastcall h_StartFight(void* self, void* unused, void* arena) {
          sizeof(camera));
   memcpy(focus, static_cast<const uint8_t*>(self) + kModeFocus,
          sizeof(focus));
+  TestScriptFlag(arena);
   o_StartFight(self, unused, arena);
   const bool now = Read<int32_t>(self, kModeFight) != 0;
   float place[3], radius = 0.0f;
@@ -802,17 +828,12 @@ void TestStep(uint64_t frame) {
       TestStop("the game made no second Creature", frame);
       return;
     }
-    uint16_t* flags = reinterpret_cast<uint16_t*>(
-        static_cast<uint8_t*>(g_test.creature) + kThingFlags);
-    if (g_test.script) *flags |= kThingFlagScript;
     ModLog("fight test   : the game made a second Creature %p of the kind %d "
            "at %.1f %.1f, %d units from your Creature %p at %.1f %.1f. The "
-           "sizes are %.3f and %.3f, and the script flag of the second "
-           "Creature is %s (fight_test_script=%d), frame %llu",
+           "sizes are %.3f and %.3f (fight_test_script=%d), frame %llu",
            g_test.creature, g_test.kind, place.x / kMapUnits,
            place.z / kMapUnits, g_test.distance, own, from[0] / kMapUnits,
            from[1] / kMapUnits, ModelSize(second), ModelSize(model),
-           (*flags & kThingFlagScript) != 0 ? "on" : "off",
            g_test.script ? 1 : 0, frame);
     g_test.stage = 1;
     g_test.at = frame;

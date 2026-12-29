@@ -3032,7 +3032,8 @@ the fake controller with `fake_controller_front=1`, and a render of 2560 by
 - **The view comes back** (15.5) has no run. A story that puts the camera
   back is needed.
 - **A load and the Creature key** have no run. The watch has no rule of its
-  own for them. A fight has a rule and no run of it.
+  own for them. A fight has a rule, and the end of a
+  fight has no run.
 - **The Temple key, the Temple rooms, a bookmark, the next town and the key
   for the whole land** are jumps of the game camera, and the view goes to
   each one. In the Temple the God view stands aside, and after the Temple it

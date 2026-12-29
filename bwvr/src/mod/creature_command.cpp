@@ -119,6 +119,7 @@
 #include "creature_command_math.h"
 #include "debug_menu.h"
 #include "far_grab.h"
+#include "fight_view.h"
 #include "haptics.h"
 #include "hint_card.h"
 #include "hint_learn_math.h"
@@ -564,7 +565,8 @@ bool ReadFacts(Facts* f) {
 bool Active(Facts* f) {
   float at[3];
   bool by_controller = false;
-  if (!HandDirectHandPosition(at, &by_controller) || !by_controller) {
+  // In a fight the trigger is the left button of the fight (fight_far=1).
+  if (FightTakesPress() || !HandDirectHandPosition(at, &by_controller) || !by_controller) {
     memset(f, 0, sizeof(*f));
     return false;
   }

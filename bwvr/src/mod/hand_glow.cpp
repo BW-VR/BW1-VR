@@ -96,6 +96,7 @@
 #include "bookmark_aim.h"
 #include "creature_command.h"
 #include "far_grab.h"
+#include "fight_view.h"
 #include "miracle.h"
 #include "village.h"
 #include "near_math.h"
@@ -613,6 +614,13 @@ int Halos(Halo out[5]) {
   // on the same object.
   const bool red_gives_way = far_target && command && same && !d.valid &&
                              !d.locked;
+  // THE TARGET OF THE AIM IN A FIGHT (fight_view.cpp). There is then no far
+  // target of the grip and no target of a command.
+  FarDraw fight;
+  if (FightViewHalo(&fight)) {
+    out[n].draw = fight;
+    out[n++].style = &kHaloValid;
+  }
   if (far_target && !red_gives_way) {
     out[n].draw = d;
     out[n++].style = d.valid ? &kHaloValid : &kHaloInvalid;

@@ -144,6 +144,7 @@
 #include "cutscene_window.h"
 #include "bookmark_aim.h"
 #include "far_grab.h"
+#include "fight_view.h"
 #include "gesture_trail_math.h"
 #include "glow_math.h"
 #include "hand_exact.h"
@@ -743,7 +744,7 @@ int ChoosePose(int h, bool pointing, float squeeze, bool have_context,
     float from[3], to[3], units = 0.0f;
     if (asked || (TeleportDrawState(&teleport) && teleport.active) ||
         (FarGrabDrawState(&far_draw) && far_draw.active) ||
-        ControllersMenuRay(from, to, &units)) {
+        FightViewHasTarget() || ControllersMenuRay(from, to, &units)) {
       return overlay_math::kPosePoint;
     }
     if (state == kStateCreature) {

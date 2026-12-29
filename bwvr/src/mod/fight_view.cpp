@@ -32,6 +32,16 @@
 // second start of the game needs its camera in the arena, so the mod makes
 // that start when the player is near a fight for one second.
 //
+// THE ATTACK FROM A DISTANCE (fight_far=1). While the fight mode is on and no
+// fighter is at the Hand, the aim of the pointing hand selects your Creature
+// or the other one by its body. The Creature goes into the pick record, so a
+// press of the grip or of the trigger is the attack or the block of the game,
+// and the ray of the press is the ray of the aim (FightMeshRay in
+// hand_direct.cpp). The target has the halo of a far target. With the aim on
+// no fighter, the record holds no Creature and a press is the move of the
+// game to the land. The trigger is then the button of the fight, so it is no
+// command of the leash.
+//
 // THE LOG OF A FIGHT. One line for each event: the start of the fight mode
 // with the distances and the limits of the game, a refused start, the state
 // of the end, each action of the interface, and each press with its result
@@ -47,7 +57,9 @@
 #include "../common/bw_addresses.h"
 #include "MinHook.h"
 #include "controller_math.h"
+#include "far_grab.h"
 #include "fight_math.h"
+#include "fight_view.h"
 #include "near_math.h"
 
 extern void ModLog(const char* format, ...);
@@ -58,9 +70,18 @@ bool HandDirectCreatureBody(void* creature, controller_math::Capsule* body);
 bool HandDirectPlayer(near_math::PlayerPoints* points);
 float HandDirectUnits();
 uint8_t* HandDirectInterface();
+bool HandDirectHandEmpty();
+bool HandDirectNearObject(void** object, float position[3]);
+bool HandDirectRealPoint(float out[3]);
+bool HandDirectRecordTarget(void* object, const float position[3]);
+bool HandDirectSeenFrom(const float eye[3], float units, const float at[3],
+                        float radius);
 bool TabletopGodOwnsView();
 void ControllersGesturePulse(float amplitude, float seconds);
-bool FightMoves();
+// controllers.cpp: the ray of the aim, and whether the hand may aim now.
+bool ControllersFarRay(float origin[3], float direction[3], float* units,
+                       float eye[3]);
+bool ControllersAimAllowed(const char** why);
 uint64_t ControllersFrameCount();
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame);
 
@@ -163,8 +184,9 @@ const uint64_t kTestWait = 60;
 struct Settings {
   bool move;      // fight_move: the player moves the God view in a fight
   bool by_place;  // fight_near: the player stands for the camera
+  bool by_aim;    // fight_far: the aim selects a fighter from a distance
 };
-Settings g_settings = {true, true};
+Settings g_settings = {true, true, true};
 
 // The time of a start out of reach, for the one cut to the fight. 0 for none.
 ULONGLONG g_go_at = 0;
@@ -179,6 +201,26 @@ const ULONGLONG kNearStartMs = 1000;
 const void* g_ended_arena = nullptr;
 uint64_t g_quit_asks = 0;     // the calls that got the place of the player
 uint64_t g_quit_other = 0;    // the calls where the camera had another answer
+
+// The target of the aim. A frame has it from its first eye pass, and the game
+// reads it in the next frame.
+struct AimTarget {
+  void* creature;
+  void* table;                    // the first word of the Creature
+  uint64_t frame;
+  bool mine;
+  controller_math::Capsule body;
+  float origin[3];
+  float direction[3];
+  float nearest[3];
+  float hand[3];
+  float units;
+};
+AimTarget g_aim = {};
+int g_aim_lines = 0;
+const int kMaxAimLines = 200;
+uint64_t g_ray_hits = 0;
+uint64_t g_ray_misses = 0;
 
 bool g_was_fight = false;
 uint64_t g_fight_frame = 0;
@@ -204,6 +246,13 @@ const uint64_t kPlaceFrames = 600;
 // The steps with a button down, and the moves that they made, for the report.
 uint64_t g_steps = 0;
 uint64_t g_moves = 0;
+
+bool AimLive() {
+  return g_aim.creature != nullptr &&
+         ControllersFrameCount() <= g_aim.frame + 1 &&
+         !IsBadReadPtr(g_aim.creature, sizeof(void*)) &&
+         *static_cast<void* const*>(g_aim.creature) == g_aim.table;
+}
 
 bool EventRoom() {
   if (g_event_lines >= kMaxEventLines) return false;
@@ -283,6 +332,7 @@ void Load() {
   strcat_s(path, MAX_PATH, "bwvr.ini");
   g_settings.move = IniInt(path, "fight_move", 1) != 0;
   g_settings.by_place = IniInt(path, "fight_near", 1) != 0;
+  g_settings.by_aim = IniInt(path, "fight_far", 1) != 0;
   const int frame = IniInt(path, "fight_test", 0);
   g_test.frame = frame > 0 ? static_cast<uint64_t>(frame) : 0;
   g_test.script = IniInt(path, "fight_test_script", 0) != 0;
@@ -462,6 +512,8 @@ void __fastcall h_StartFight(void* self, void* unused, void* arena) {
 int __fastcall h_FightStep(void* self, void* unused) {
   uint8_t* face = static_cast<uint8_t*>(self);
   const int buttons = face[kFaceButtons] & 3;
+  // The draw and the game can change the record after the mod wrote it.
+  FightViewKeepRecord();
   if (buttons == 0) {
     g_log.buttons = 0;
     return o_FightStep(self, unused);
@@ -803,8 +855,160 @@ void FightViewAfterUpdate(uint8_t* mode) {
   LogNoMode(mode, frame);
 }
 
+// After the first eye pass of a frame (HandDirectPassDone): the fighter that
+// the aim selects.
+void FightViewSelect() {
+  void* before = AimLive() ? g_aim.creature : nullptr;
+  g_aim.creature = nullptr;
+  const char* why = "";
+  AimTarget t = {};
+  float eye[3];
+  void* fighters[2] = {OwnCreature(), Partner()};
+  void* near_object = nullptr;
+  float near_at[3];
+  const bool ready =
+      FightTakesPress() && fighters[0] != nullptr && fighters[1] != nullptr &&
+      ControllersAimAllowed(&why) && HandDirectHandEmpty() &&
+      !FarGrabLocked() &&
+      HandDirectRealPoint(t.hand) &&
+      ControllersFarRay(t.origin, t.direction, &t.units, eye);
+  const bool at_hand = ready && HandDirectNearObject(&near_object, near_at) &&
+                       (near_object == fighters[0] ||
+                        near_object == fighters[1]);
+  int pick = -1;
+  fight_math::BodyAim aim[2] = {};
+  controller_math::Capsule body[2] = {};
+  if (ready && !at_hand) {
+    bool have[2];
+    int current = -1;
+    for (int i = 0; i < 2; ++i) {
+      have[i] = HandDirectCreatureBody(fighters[i], &body[i]) &&
+                fight_math::AimAtBody(t.origin, t.direction, body[i].base,
+                                      body[i].height, body[i].radius, &aim[i]);
+      if (fighters[i] == before) current = i;
+    }
+    pick = fight_math::PickFighter(have, aim, current);
+    if (pick >= 0) {
+      const float middle[3] = {body[pick].base[0],
+                               body[pick].base[1] + 0.5f * body[pick].height,
+                               body[pick].base[2]};
+      // A hill between the head and the Creature hides it.
+      if (!HandDirectSeenFrom(eye, t.units, middle, body[pick].height)) {
+        pick = -1;
+      }
+    }
+  }
+  if (pick >= 0) {
+    t.creature = fighters[pick];
+    t.table = *static_cast<void**>(t.creature);
+    t.frame = ControllersFrameCount();
+    t.mine = pick == 0;
+    t.body = body[pick];
+    for (int i = 0; i < 3; ++i) t.nearest[i] = aim[pick].nearest[i];
+    g_aim = t;
+  }
+  if (g_aim.creature == before || g_aim_lines >= kMaxAimLines) return;
+  ++g_aim_lines;
+  if (g_aim.creature == nullptr) {
+    ModLog("fight aim    : the aim is on no fighter%s%s, frame %llu",
+           at_hand ? ": a fighter is at the Hand" : why[0] != 0 ? ": " : "",
+           at_hand ? "" : why, ControllersFrameCount());
+    return;
+  }
+  const float d = fight_math::MapDistance(g_aim.hand, g_aim.body.base);
+  ModLog("fight aim    : the aim is on %s %p, %.2f m of the room from the "
+         "Hand's point, at %.0f%% of its height. A press is %s (fight_far=1), "
+         "frame %llu", g_aim.mine ? "your Creature" : "the other Creature",
+         g_aim.creature, g_aim.units > 0.0f ? d / g_aim.units : 0.0f,
+         100.0f * fight_math::BodyLevel(g_aim.body.base, g_aim.body.height,
+                                        g_aim.nearest),
+         g_aim.mine ? "a block" : "an attack", g_aim.frame);
+}
+
+// True while the aim has a fighter. Then the pick record holds it.
+bool FightViewKeepRecord() {
+  if (!AimLive()) return false;
+  const uint8_t* face = HandDirectInterface();
+  if (face == nullptr) return false;
+  if (Read<void*>(face, kFaceNextObject) != g_aim.creature) {
+    HandDirectRecordTarget(g_aim.creature, g_aim.nearest);
+  }
+  return true;
+}
+
+bool FightViewHasTarget() { return AimLive(); }
+
+bool FightModeOn() { return g_was_fight; }
+
+bool FightTakesPress() { return g_was_fight && g_settings.by_aim; }
+
+// The rays of a press on the target of the aim, for FightMeshRay.
+int FightViewRays(const void* object,
+                  float origins[fight_math::kPressRays][3],
+                  float directions[fight_math::kPressRays][3]) {
+  if (!AimLive() || object != g_aim.creature) return 0;
+  return fight_math::PressRays(g_aim.origin, g_aim.direction, g_aim.body.base,
+                               g_aim.body.height, g_aim.body.radius,
+                               g_aim.nearest, origins, directions);
+}
+
+// The result of these rays: the number of the ray that hit, or -1.
+void FightViewRayResult(int hit) {
+  static uint64_t said_frame = 0;
+  static int said_hit = -2;
+  const uint64_t frame = ControllersFrameCount();
+  if (hit >= 0) {
+    ++g_ray_hits;
+  } else {
+    ++g_ray_misses;
+  }
+  if ((frame > said_frame + 1 || hit != said_hit) &&
+      g_aim_lines < kMaxAimLines) {
+    ++g_aim_lines;
+    const float d = fight_math::MapDistance(g_aim.hand, g_aim.body.base);
+    char ray[96];
+    if (hit < 0) {
+      strcpy_s(ray, "no ray of the aim hits its mesh");
+    } else {
+      sprintf_s(ray, "%s its mesh (ray %d of %d)",
+                hit == 0 ? "the ray of the aim hits"
+                         : "a ray beside the aim hits",
+                hit + 1, fight_math::kPressRays);
+    }
+    ModLog("fight aim    : a press on %s %p from %.2f m of the room: %s, "
+           "frame %llu",
+           g_aim.mine ? "your Creature (a block)"
+                      : "the other Creature (an attack)",
+           g_aim.creature, g_aim.units > 0.0f ? d / g_aim.units : 0.0f, ray,
+           frame);
+  }
+  said_frame = frame;
+  said_hit = hit;
+}
+
+// The halo of the target (hand_glow.cpp), as for a far target of the grip.
+bool FightViewHalo(FarDraw* out) {
+  memset(out, 0, sizeof(*out));
+  if (!AimLive()) return false;
+  out->active = true;
+  out->valid = true;
+  for (int i = 0; i < 3; ++i) {
+    out->object[i] = g_aim.body.base[i];
+    out->hand[i] = g_aim.hand[i];
+  }
+  out->radius = 0.5f * g_aim.body.height;
+  out->units_per_meter = g_aim.units;
+  out->target = g_aim.creature;
+  return true;
+}
+
 // One line in each report window with a press in a fight.
 void FightViewReport() {
+  if (g_ray_hits != 0 || g_ray_misses != 0) {
+    ModLog("fight aim    : %llu presses from a distance hit the mesh and %llu "
+           "did not (fight_far=1), this window", g_ray_hits, g_ray_misses);
+    g_ray_hits = g_ray_misses = 0;
+  }
   if (g_quit_asks != 0) {
     ModLog("fight view   : %llu times the game asked if the camera left the "
            "fight, and you stood for the camera. %llu times the camera of the "
@@ -840,6 +1044,18 @@ void FightMoveChange(const char* by) {
          g_settings.move
              ? "In a fight you walk, zoom, turn, teleport and hold the world"
              : "In a fight the view is at the camera of the game");
+}
+
+int FightFarValue() { return g_settings.by_aim ? 1 : 0; }
+
+void FightFarChange(const char* by) {
+  g_settings.by_aim = !g_settings.by_aim;
+  ControllersGesturePulse(0.5f, g_settings.by_aim ? 0.24f : 0.08f);
+  ModLog("test key     : %s: fight_far is %d now, frame %llu. %s", by,
+         g_settings.by_aim ? 1 : 0, ControllersFrameCount(),
+         g_settings.by_aim
+             ? "In a fight you aim at a Creature from a distance"
+             : "In a fight a press acts on a Creature at the Hand only");
 }
 
 int FightNearValue() { return g_settings.by_place ? 1 : 0; }
@@ -888,6 +1104,11 @@ void FightViewInstall() {
              ? "The fight mode starts and ends by the distance of the player"
              : "The fight mode starts and ends by the distance of the game "
                "camera");
+  ModLog("fight view   : fight_far=%d. %s", g_settings.by_aim ? 1 : 0,
+         g_settings.by_aim
+             ? "In a fight the grip and the trigger act on the Creature that "
+               "the hand aims at"
+             : "In a fight a press acts on a Creature at the Hand only");
   Hook(kWantToQuit, kWantToQuitBytes, sizeof(kWantToQuitBytes),
        reinterpret_cast<void*>(&h_WantToQuit),
        reinterpret_cast<void**>(&o_WantToQuit),

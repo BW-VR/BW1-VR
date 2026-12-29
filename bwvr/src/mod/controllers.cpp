@@ -63,6 +63,7 @@
 #include "cutscene_window.h"
 #include "debug_menu.h"
 #include "far_grab.h"
+#include "fight_view.h"
 #include "frame_profile.h"
 #include "haptics.h"
 #include "hand_exact_math.h"
@@ -2701,7 +2702,9 @@ void UpdateGrab(bool usable, bool back, bool far_claim) {
     }
   }
   if (grip_edge && !g_grip_claimed && allowed && !far_claim &&
-      (g_grab.hand >= 2 || (g_off_engaged && g_grab.two_hands))) {
+      // In a fight the pointing grip alone is the button of the fight.
+      ((g_grab.hand >= 2 && !FightModeOn()) ||
+       (g_off_engaged && g_grab.two_hands))) {
     const char* blocked = "";
     const char* hand_why = "";
     bool claim = false;
@@ -3890,7 +3893,10 @@ void PumpButtons(ULONGLONG now) {
       // which is all that a cut scene can use. The click that a text waits
       // for is such a click too: the game takes it at each place.
       want = text_click_math::PressMayStart(
-          ((g_ctrl_mask >> b) & 1) != 0, InView(), CutsceneWindowFlat(),
+          ((g_ctrl_mask >> b) & 1) != 0,
+          // A press on the target of the aim in a fight needs no pixel: the
+          // Hand can be below the view.
+          InView() || FightViewHasTarget(), CutsceneWindowFlat(),
           click_on && b == kLeft, click_waits);
       if (!want) {
         g_button[b].need_up = true;
@@ -5875,7 +5881,10 @@ bool ControllersFarRay(float origin[3], float direction[3], float* units,
 // Whether the pointing hand may act on a far object now: it can act, the
 // controller owns the pointer, no grab holds the world, no jump, gesture or
 // teleport runs, and the trigger is up. why says the first reason for a no.
-bool ControllersFarAllowed(const char** why) {
+//
+// ControllersAimAllowed is the same with no test of the trigger: the aim of
+// a fight stays while the trigger is down (fight_view.cpp).
+bool ControllersAimAllowed(const char** why) {
   *why = "";
   if (!g_on || !DirectHandNow()) {
     *why = "the direct hand is off";
@@ -5901,6 +5910,11 @@ bool ControllersFarAllowed(const char** why) {
     *why = "the aim of a new bookmark runs";
     return false;
   }
+  return true;
+}
+
+bool ControllersFarAllowed(const char** why) {
+  if (!ControllersAimAllowed(why)) return false;
   if (RawDown(kLeft) || ((g_game_mask | g_mouse_mask | g_ctrl_mask) & 1) != 0) {
     *why = "the trigger is down";
     return false;

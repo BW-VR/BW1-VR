@@ -1968,9 +1968,10 @@ height, the move in the queue, the packet and the mark. When the ray of the
 Hand misses, the game's ray stays. The press of the trigger (the left
 button) on a Creature gets the same ray.
 
-In a fight the far aim takes no Creature as a target. So a grip from a
-distance does not send the leash click and does not start the stay, and the
-hint card does not offer them. A grip at a Creature goes to the game.
+In a fight the far aim of the grip takes no Creature as a target. So a grip
+from a distance does not send the leash click and does not start the stay, and
+the hint card does not offer them. A grip at a Creature goes to the game. The
+aim of a fight (section 6.9) is a different aim.
 
 With `fight_grip=0` the game casts its ray through the pointer, and the far
 aim keeps your Creature as a target of the leash and of the stay.
@@ -2000,9 +2001,10 @@ puts them.
 | `fight_mark_depth` | 1 | 1: the marks of a fight are at their place on the body, with the size on the screen that the game gives. 0: half way between the camera and their place, as the game puts them |
 | `fight_move` | 1 | 1: in a fight the player moves the God view, and the game camera stays with the fight (section 6.7). 0: the view is at the camera of the fight, and only the zoom acts |
 | `fight_near` | 1 | 1: the fight mode starts and ends by the distance of the player from the arena (section 6.8). 0: by the distance of the game camera |
+| `fight_far` | 1 | 1: in a fight the aim selects your Creature or the other one from a distance, and the grip and the trigger act on it (section 6.9). 0: a press acts on a Creature at the Hand only |
 
 These keys are on the debug page of the ring, in the group Creature: Fight
-move and Fight reach.
+move, Fight aim and Fight reach.
 
 The log has one line for each press of a fight on a Creature, and one more
 when the result of the ray changes. It says whether the ray of the Hand and
@@ -2163,6 +2165,52 @@ within 4.5 radii of a fight with no fight mode for one second, it calls
 ```
 fight view   : fight_near=1. The fight mode starts and ends by the distance of the player
 fight view   : the game asks if the camera left the fight. The camera of the game gives yes, and you at D units (the limit is L) give no (fight_near=1), frame F
+```
+
+### 6.9 The attack and the block from a distance (`fight_far`)
+
+With `fight_far=1`, while the fight mode is on, the hand aims at a Creature of
+the fight and presses. The grip and the trigger both do it, as the two
+buttons of the mouse do in the plain game.
+
+- **The target** (`FightViewSelect` in `fight_view.cpp`, once a frame after
+  the first eye pass). The aim takes your Creature or the other one when the
+  ray is within 3 degrees of the capsule of its body, and it keeps it to 5
+  degrees. The two bodies are often one behind the other. Then the one whose
+  middle is nearer to the ray wins, and the target of now has a small lead
+  (`fight_math::PickFighter`). A Creature behind a hill is no target.
+- **The Hand wins.** With a Creature of the fight at the Hand there is no
+  target of the aim, and the press is the press of section 6.2. Another object
+  at the Hand does not stop the aim, because the game takes no press on it in
+  a fight.
+- **The mark.** The target has the halo or the glow of a far target, in gold.
+  No other object is a far target then.
+- **The record.** The Creature goes into the pick record after each eye pass
+  and before the interface step (`FightViewKeepRecord`).
+- **The press.** The game calls its ray test for the press. The mod gives it
+  up to 6 rays, and the first one that hits the mesh is the press
+  (`fight_math::PressRays`): the ray of the aim, then rays from the same hand
+  to the axis of the body at that height, a little over and under it and at
+  the middle, and last the ray of a press at the Hand. So the height of the
+  aim gives the attack: high, middle or low.
+- **The land.** With the aim on no fighter the record holds no Creature, and a
+  press is the move of your Creature to the land under the Hand's point.
+- **The view.** A press on the target acts also when the Hand's point is out
+  of the view, for example with the hand at the waist.
+
+Two other rules change while the fight mode is on:
+
+- With `fight_far=1` the trigger is no command of the Creature, also with the
+  leash on. It is the left button of the fight.
+- With `grab_hand=2` the grip of the pointing hand alone does not hold the
+  world. It is the right button of the fight. The other grip holds the world,
+  and then the pointing grip can join it.
+
+```
+fight view   : fight_far=1. In a fight the grip and the trigger act on the Creature that the hand aims at
+fight aim    : the aim is on the other Creature P, 1.20 m of the room from the Hand's point, at 60% of its height. A press is an attack (fight_far=1), frame F
+fight aim    : a press on the other Creature (an attack) P from 1.20 m of the room: the ray of the aim hits its mesh (ray 1 of 6), frame F
+fight aim    : the aim is on no fighter, frame F
 ```
 
 ## 7. Tests

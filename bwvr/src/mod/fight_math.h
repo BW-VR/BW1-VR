@@ -137,4 +137,112 @@ inline void Across(const float camera[3], const float place[3],
   across[1] = -(place[0] - camera[0]) / d;
 }
 
+// THE AIM AT A FIGHTER FROM A DISTANCE (fight_far=1). The body is the capsule
+// of BodyRay. off_deg is the angle from the ray to the body, 0 when the ray
+// goes through it. share is the angle from the ray to the axis of the body,
+// in parts of the angle of its radius: 0 through the middle and 1 at the side.
+// nearest is the point of the axis that is nearest to the ray. False when the
+// body has no size.
+struct BodyAim {
+  float off_deg;
+  float share;
+  float nearest[3];
+};
+
+inline bool AimAtBody(const float origin[3], const float direction[3],
+                      const float base[3], float height, float radius,
+                      BodyAim* aim) {
+  if (!(height > 0.0f) || !(radius >= 0.0f)) return false;
+  const float kDegree = 57.29578f;
+  const int kSteps = 32;
+  float best = 1e30f;
+  for (int k = 0; k <= kSteps; ++k) {
+    const float p[3] = {base[0], base[1] + height * k / kSteps, base[2]};
+    const float v[3] = {p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]};
+    const float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    float angle = 0.0f, body = 90.0f;
+    if (d > kTiny) {
+      float c = (v[0] * direction[0] + v[1] * direction[1] +
+                 v[2] * direction[2]) / d;
+      if (c > 1.0f) c = 1.0f;
+      if (c < -1.0f) c = -1.0f;
+      angle = acosf(c) * kDegree;
+      if (radius < d) body = asinf(radius / d) * kDegree;
+    }
+    if (angle >= best) continue;
+    best = angle;
+    aim->off_deg = angle > body ? angle - body : 0.0f;
+    aim->share = angle / (body > 0.1f ? body : 0.1f);
+    for (int i = 0; i < 3; ++i) aim->nearest[i] = p[i];
+  }
+  return true;
+}
+
+// The Creature that the aim selects: 0, 1 or -1. A Creature needs the aim
+// within kTakeDeg of its body, and the target of now stays to kKeepDeg. In a
+// fight the two bodies are often one behind the other. So the one whose
+// middle is nearer to the ray wins, and the target of now has a small lead.
+const float kTakeDeg = 3.0f;
+const float kKeepDeg = 5.0f;
+const float kKeepLead = 0.3f;
+
+inline int PickFighter(const bool have[2], const BodyAim aim[2], int current) {
+  int pick = -1;
+  float best = 0.0f;
+  for (int i = 0; i < 2; ++i) {
+    if (!have[i] || aim[i].off_deg > (i == current ? kKeepDeg : kTakeDeg)) {
+      continue;
+    }
+    const float cost = aim[i].share - (i == current ? kKeepLead : 0.0f);
+    if (pick < 0 || cost < best) {
+      pick = i;
+      best = cost;
+    }
+  }
+  return pick;
+}
+
+// THE RAYS OF A PRESS FROM A DISTANCE. The game needs a ray that hits the mesh
+// of the Creature, and a mesh has gaps: the ray can go between two legs. So
+// the first ray is the aim, and the next ones go to the axis of the body: at
+// the height of the aim, a little over and under it, and at the middle. The
+// last one is the ray of a press at the Hand (BodyRay), for an aim that starts
+// in the body. The first ray that hits is the press. The count is the answer.
+const int kPressRays = 6;
+
+inline int PressRays(const float origin[3], const float direction[3],
+                     const float base[3], float height, float radius,
+                     const float nearest[3], float origins[kPressRays][3],
+                     float directions[kPressRays][3]) {
+  if (!(height > 0.0f)) return 0;
+  int count = 0;
+  for (int i = 0; i < 3; ++i) {
+    origins[count][i] = origin[i];
+    directions[count][i] = direction[i];
+  }
+  ++count;
+  const float heights[4] = {nearest[1], nearest[1] + 0.12f * height,
+                            nearest[1] - 0.12f * height,
+                            base[1] + 0.5f * height};
+  for (int k = 0; k < 4; ++k) {
+    float y = heights[k];
+    if (y < base[1]) y = base[1];
+    if (y > base[1] + height) y = base[1] + height;
+    const float v[3] = {base[0] - origin[0], y - origin[1],
+                        base[2] - origin[2]};
+    const float d = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (!(d > kTiny)) continue;
+    for (int i = 0; i < 3; ++i) {
+      origins[count][i] = origin[i];
+      directions[count][i] = v[i] / d;
+    }
+    ++count;
+  }
+  if (BodyRay(base, height, radius, origin, origin, origins[count],
+              directions[count])) {
+    ++count;
+  }
+  return count;
+}
+
 }  // namespace fight_math

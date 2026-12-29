@@ -352,6 +352,8 @@ void CreatureCommandLineChange(const char* by);
 // A fight of Creatures (fight_view.cpp).
 int FightMoveValue();
 void FightMoveChange(const char* by);
+int FightFarValue();
+void FightFarChange(const char* by);
 int FightNearValue();
 void FightNearChange(const char* by);
 int CreatureStayModeValue();
@@ -949,6 +951,8 @@ const Switch kSwitches[] = {
     // Creature
     {kGroupCreature, L"Fight move", L"You move in a fight of Creatures",
      "fight_move", FightMoveValue, FightMoveChange, L"off|on"},
+    {kGroupCreature, L"Fight aim", L"Attack and block from a distance",
+     "fight_far", FightFarValue, FightFarChange, L"off|on"},
     {kGroupCreature, L"Fight reach", L"Place that keeps the fight mode on",
      "fight_near", FightNearValue, FightNearChange, L"game camera|you"},
     {kGroupCreature, L"Command rule", L"Rule of the Creature command",
@@ -1605,6 +1609,9 @@ const wchar_t* const kTips[] = {
     // Fight move
     L"On: in a fight of Creatures you walk, turn, zoom, teleport and hold the "
     L"world. Off: the view is at the camera of the game.",
+    // Fight aim
+    L"On: in a fight the grip and the trigger act on the Creature that you aim "
+    L"at. Off: they act on a Creature at the Hand only.",
     // Fight reach
     L"You: the fight mode starts and stays while you are near the fight. Game "
     L"camera: it needs the game camera near the fight.",

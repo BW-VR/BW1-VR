@@ -137,6 +137,7 @@
 #include "far_grab.h"
 #include "fish_math.h"
 #include "fight_math.h"
+#include "fight_view.h"
 #include "take_stream.h"
 #include "forest_take.h"
 #include "hand_feel.h"
@@ -3190,6 +3191,17 @@ bool InFight() {
   return *reinterpret_cast<void* const*>(model + kCreatureFoe) != nullptr;
 }
 
+// Whether mesh is the mesh of the Creature that the draw uses now.
+bool IsMeshOf(void* creature, const void* mesh) {
+  const uint8_t* model = CreatureModel(creature);
+  if (model == nullptr) return false;
+  const int32_t lod = *reinterpret_cast<const int32_t*>(model + kCreatureLod);
+  return lod >= 0 && lod < kMaxCreatureLod &&
+         !IsBadReadPtr(model + kCreatureMeshes + 4 * lod, sizeof(void*)) &&
+         *reinterpret_cast<const void* const*>(model + kCreatureMeshes +
+                                               4 * lod) == mesh;
+}
+
 // THE PRESS OF A FIGHT ON A CREATURE. The interface step of a fight
 // (0x005D4AC0) takes a press of either button with a Creature in the pick
 // record to fn_005D3EF0 (packet 0x23 for the left button and 0x22 for the
@@ -3216,15 +3228,7 @@ bool FightBodyRay(const void* mesh, void** creature, float origin[3],
       !IsCreatureObject(object)) {
     return false;
   }
-  const uint8_t* model = CreatureModel(object);
-  if (model == nullptr) return false;
-  const int32_t lod = *reinterpret_cast<const int32_t*>(model + kCreatureLod);
-  if (lod < 0 || lod >= kMaxCreatureLod ||
-      IsBadReadPtr(model + kCreatureMeshes + 4 * lod, sizeof(void*)) ||
-      *reinterpret_cast<const void* const*>(model + kCreatureMeshes +
-                                            4 * lod) != mesh) {
-    return false;
-  }
+  if (!IsMeshOf(object, mesh)) return false;
   controller_math::Capsule body;
   if (!CreatureBody(object, &body)) return false;
   *creature = object;
@@ -3234,6 +3238,27 @@ bool FightBodyRay(const void* mesh, void** creature, float origin[3],
 
 int FightMeshRay(void* self, void* unused, void* a, void* b, void* c, void* d,
                  void* e, void* f, void* g, void* h) {
+  // THE TARGET OF THE AIM (fight_far=1, fight_view.cpp): the first ray that
+  // hits its mesh is the press.
+  if (g_owns && g_face != nullptr) {
+    void* object = *reinterpret_cast<void* const*>(g_face + kFaceNextObject);
+    float origins[fight_math::kPressRays][3];
+    float directions[fight_math::kPressRays][3];
+    const int rays = object != nullptr
+                         ? FightViewRays(object, origins, directions)
+                         : 0;
+    if (rays > 0 && IsMeshOf(object, a)) {
+      for (int i = 0; i < rays; ++i) {
+        const int hit = o_MeshRay(self, unused, a, b, origins[i],
+                                  directions[i], e, f, g, h);
+        if (hit == 0) continue;
+        FightViewRayResult(i);
+        return hit;
+      }
+      FightViewRayResult(-1);
+      return o_MeshRay(self, unused, a, b, c, d, e, f, g, h);
+    }
+  }
   void* creature = nullptr;
   float origin[3], direction[3];
   if (!FightBodyRay(a, &creature, origin, direction)) {
@@ -6151,7 +6176,9 @@ void FarSelect() {
   }
   // A signpost of rule 6 at the Hand, or a loose body that the point is not
   // in, does not stop the aim (g_choice_last).
-  if ((g_choice != nullptr && !g_choice_last) || g_near_blocked) {
+  // In a fight the target of the aim is the only one (fight_view.cpp).
+  if ((g_choice != nullptr && !g_choice_last) || g_near_blocked ||
+      FightViewHasTarget()) {
     FarGrabNoTarget();
     return;
   }
@@ -6621,6 +6648,8 @@ void Inject() {
   // The pick record calls IsInteractable through the first word of the
   // object (fn_005D5E40 at 0x005D5E50).
   if (!KeepLiveChoice("before the mod puts it in the pick record")) return;
+  // In a fight the target of the aim has the record.
+  if (FightViewKeepRecord()) return;
   // The object of a fetch can die in the game turn of this frame, after the
   // test of FarFrameStep. Then the record does not get it.
   if (g_choice_far && !FarTargetLives()) {
@@ -6727,6 +6756,7 @@ void AssertRecord() {
       g_face[kFaceLocked] != 0 || TakeObject(g_face) != nullptr) {
     return;
   }
+  if (FightViewKeepRecord()) return;
   void* next = *reinterpret_cast<void* const*>(g_face + kFaceNextObject);
   void* want = ChoiceLives() ? g_choice : nullptr;
   if (next == want) return;
@@ -9795,7 +9825,8 @@ int HandDirectStrokeHand(float curl[5]) { return StrokeHand(curl); }
 // stops it (red). Latched with the facts of the glow. False with no target.
 bool HandDirectNearTarget(float center[3], float* radius, float* half_height,
                           bool* acts) {
-  if (!g_near_target) return false;
+  // In a fight the target of the aim is the target of the press.
+  if (!g_near_target || FightViewHasTarget()) return false;
   for (int i = 0; i < 3; ++i) center[i] = g_near_target_center[i];
   *radius = g_near_target_radius;
   *half_height = g_near_target_half;
@@ -9892,6 +9923,10 @@ bool HandDirectClaimFree(const char** why) {
   }
   if (!HandEmpty()) {
     *why = "the Hand holds an object";
+    return false;
+  }
+  if (FightViewHasTarget()) {
+    *why = "the aim is on a Creature of a fight";
     return false;
   }
   if (g_choice != nullptr) {
@@ -10122,6 +10157,7 @@ void HandDirectPassDone(int eye) {
   if (eye == 0) {
     TrackThrow();
     ChooseOnce();
+    FightViewSelect();
     FarSelect();
     CreatureCommandSelect();
     MiracleSelect();
@@ -12988,5 +13024,23 @@ bool HandDirectPlayer(near_math::PlayerPoints* points) {
 }
 
 float HandDirectUnits() { return RoomUnits(); }
+
+bool HandDirectHandEmpty() { return g_hand != nullptr && HandEmpty(); }
+
+// Whether the land hides a point from an eye (FarVisible).
+bool HandDirectSeenFrom(const float eye[3], float units, const float at[3],
+                        float radius) {
+  float keep_eye[3];
+  const float keep_units = g_far_units;
+  for (int i = 0; i < 3; ++i) {
+    keep_eye[i] = g_far_eye[i];
+    g_far_eye[i] = eye[i];
+  }
+  g_far_units = units;
+  const bool seen = FarVisible(at, radius);
+  for (int i = 0; i < 3; ++i) g_far_eye[i] = keep_eye[i];
+  g_far_units = keep_units;
+  return seen;
+}
 
 uint8_t* HandDirectInterface() { return g_face; }

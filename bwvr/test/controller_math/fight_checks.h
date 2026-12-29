@@ -167,6 +167,62 @@ inline void FightChecks() {
          1e-6);
   }
 
+  // THE AIM FROM A DISTANCE (fight_far=1): the hand 100 units in front of the
+  // body of the first checks, at the height 2.
+  {
+    const float hand[3] = {100.0f, 2.0f, 100.0f};
+    const float ahead[3] = {0.0f, 0.0f, 1.0f};
+    BodyAim aim[2];
+    AimAtBody(hand, ahead, base, height, radius, &aim[0]);
+    Near("a ray through the body is 0 degrees from it", aim[0].off_deg, 0.0,
+         1e-5);
+    Near("the nearest point of the axis has the height of the ray",
+         aim[0].nearest[1], 2.0, height / 64.0 + 1e-4);
+    // 5 degrees to the side: the radius of 1.2 at 100 units is 0.69 degrees.
+    const float side[3] = {sinf(0.0872665f), 0.0f, cosf(0.0872665f)};
+    AimAtBody(hand, side, base, height, radius, &aim[1]);
+    Near("a ray 5 degrees to the side is 4.3 degrees from the body",
+         aim[1].off_deg, 5.0 - 0.6876, 0.01);
+    bool have[2] = {true, true};
+    Check(PickFighter(have, aim, -1) == 0, "the aim takes the one in the ray",
+          PickFighter(have, aim, -1), 0);
+    have[0] = false;
+    Check(PickFighter(have, aim, -1) == -1,
+          "4.3 degrees off the body is no new target",
+          PickFighter(have, aim, -1), -1);
+    Check(PickFighter(have, aim, 1) == 1, "and it keeps the target of now",
+          PickFighter(have, aim, 1), 1);
+    // Two bodies in the ray: the one with its middle nearer to the ray wins.
+    have[0] = true;
+    aim[0].off_deg = aim[1].off_deg = 0.0f;
+    aim[0].share = 0.8f;
+    aim[1].share = 0.3f;
+    Check(PickFighter(have, aim, -1) == 1,
+          "two bodies in the ray: the one nearer to its middle wins",
+          PickFighter(have, aim, -1), 1);
+    aim[1].share = 0.6f;
+    Check(PickFighter(have, aim, 0) == 0,
+          "with a small difference the target stays",
+          PickFighter(have, aim, 0), 0);
+    float origins[kPressRays][3], directions[kPressRays][3];
+    BodyAim at;
+    AimAtBody(hand, ahead, base, height, radius, &at);
+    const int rays = PressRays(hand, ahead, base, height, radius, at.nearest,
+                               origins, directions);
+    Check(rays == kPressRays, "a press from a distance has 6 rays", rays,
+          kPressRays);
+    Near("the first one is the aim", directions[0][2], 1.0, 1e-6);
+    float worst = 0.0f;
+    for (int i = 0; i < rays; ++i) {
+      const float off = fabsf(Length(directions[i]) - 1.0f);
+      if (off > worst) worst = off;
+    }
+    Near("each has the length 1", worst, 0.0, 1e-5);
+    Check(PressRays(hand, ahead, base, 0.0f, radius, at.nearest, origins,
+                    directions) == 0,
+          "a body with no height gives no ray", 0, 0);
+  }
+
   // THE REACH OF A FIGHT (fight_move, fight_near), with an arena of 39 units.
   {
     Check(InReach(230.0f, 39.0f), "230 units is in reach of 6 radii (234)", 1,

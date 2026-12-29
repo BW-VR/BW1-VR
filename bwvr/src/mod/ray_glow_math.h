@@ -40,6 +40,8 @@ namespace ray_glow_math {
 const float kPeriodM = 0.30f;
 const float kSpeedMps = 0.90f;
 const float kFloor = 0.40f;
+// The light of a line with no bands: the mean of the light of a band.
+const float kSteady = 0.625f;
 // The light is none at the hand and full this far from it.
 const float kFadeInM = 0.06f;
 const int kMaxSamples = 64;

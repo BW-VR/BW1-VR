@@ -834,6 +834,10 @@ game as it is.
     - A command: a tap at a place on the land, at a villager and at a
       building: `creature_recipe.ps1 -Kind walk` and `aim_queue.ps1 -Runs
       cmd1b` with these targets.
+    - A command with the aim on a tree and a pig 5 to 15 cm from the Hand's
+      point, and the aim line (`creature_command_near_cm`,
+      `creature_command_line`): `creature_recipe.ps1 -Kind near`, with 4 and
+      with -1.
   - The village:
     - The fish of a fish farm: the halo, the grip in the fish and the far
       grab (B36). Needs a recipe.

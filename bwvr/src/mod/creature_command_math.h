@@ -394,6 +394,36 @@ inline bool AimInRange(const AimRule& rule, float floor_m, bool current) {
   return floor_m <= rule.max_m + (current ? kAimRangeKeepM : 0.0f);
 }
 
+// THE OBJECT AT THE HAND (creature_command_near_cm). An object that a press
+// of the grip acts on wins over the aim only when it is at the Hand's point.
+// gap_cm is the gap from the point to the body of the object, in centimeters
+// of the room. An object past near_cm is a candidate of the cone as each
+// other object is: the grip reaches farther than this (hand_wide_pick_cm),
+// and a player who points at a house must not send the Creature to a rock
+// beside his finger. The object at the Hand of the last frame stays to
+// kNearKeepCm more. near_cm less than 0 has no reach: each object that the
+// grip acts on wins.
+const float kNearKeepCm = 2.0f;
+
+inline bool NearWins(float gap_cm, float near_cm, bool current) {
+  if (near_cm < 0.0f) return true;
+  return gap_cm <= near_cm + (current ? kNearKeepCm : 0.0f);
+}
+
+// THE AIM LINE (creature_command_line): how long the line along the aim ray
+// is. have_target says that the aim is on an object, and along is how far
+// that object is along the ray. land is how far the land point of the ray is,
+// and less than 0 when the ray meets no land. most is the length with no
+// target and no land. The line ends at the object or at the land, the nearer
+// of the two, so it does not go into the land. 0 is no line: the line would
+// be shorter than least. All are in world units.
+inline float AimLineLength(bool have_target, float along, float land,
+                           float most, float least) {
+  float length = have_target ? along : most;
+  if (land >= 0.0f && land < length) length = land;
+  return length >= least ? length : 0.0f;
+}
+
 // THE TARGET WHILE THE TRIGGER IS HELD. The player sees one of two things:
 // the halo of an object, or the arc and the ring on the land. What he sees
 // is what the release acts on. candidate is what the aim is on in this

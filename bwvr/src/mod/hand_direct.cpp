@@ -10041,13 +10041,23 @@ bool HandDirectRecordTarget(void* object, const float position[3]) {
 }
 
 // The object at the Hand: the object that a press of the grip acts on now,
-// within hand_pick_cm of the Hand's point, where the glow is (Choose). It is
-// from the draw of this frame. Not the object of a fetch from a distance.
+// where the glow is (Choose). It is within hand_pick_cm of the Hand's point,
+// or an object that the Hand can hold within hand_wide_pick_cm, or a scroll
+// within scroll_reach_cm. An object that moves can be farther
+// (catch_moving). It is from the draw of this frame. Not the object of a
+// fetch from a distance.
 bool HandDirectNearObject(void** object, float position[3]) {
   if (g_choice == nullptr || g_choice_far) return false;
   *object = g_choice;
   for (int i = 0; i < 3; ++i) position[i] = g_choice_position[i];
   return true;
+}
+
+// The gap from the Hand's point to the body of that object, in centimeters of
+// the room. Only when HandDirectNearObject gives an object.
+float HandDirectNearGapCm() {
+  const float units = RoomUnits();
+  return units > 0.0f ? g_choice_gap / units * 100.0f : 0.0f;
 }
 
 // Whether an object from an earlier frame still lives (ObjectLives). table is

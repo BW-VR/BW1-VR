@@ -1116,34 +1116,41 @@ get eye contact. Set creature_look_head=0 in bwvr.ini to make it look
 at the game camera, which is high in the sky above you.
 
 While the leash is on your Creature, the trigger commands it. Point
-your hand at an object: the object gets a green halo. Press the
-trigger, and your Creature goes to the object and acts on it. An object
-that your Hand touches is a target too: put the glow on it and press
-the trigger. A far object outside your influence has a red halo with no
-leash, because the Hand cannot take it. With the leash on, its halo is
-green: the trigger can send your Creature to it, on the land and in the
-sea. To send your Creature to a place, point at the land with no halo
-in view and press the trigger. A quick press sends your Creature to the
-place that you pointed at when you pressed. A green ring shows that
-place for a moment. The sea is not a place for this: the ring is red
-there. The grip does not send the Creature. To stroke or slap, put your
-hand on the Creature. Set creature_command=0 to turn the commands of
-the trigger off. The grip on the land then sends the Creature.
+your hand at an object: a thin green line shows where you point, and
+the object gets a green ring on the land around it. Press the trigger,
+and your Creature goes to the object and acts on it. An object that
+your Hand touches, or that is less than 4 cm from it, is the target
+whatever you point at. An object that is farther from your Hand is the
+target only when you point at it, also when it has the gold glow of
+the grip. The trigger can send your Creature to an object outside your
+influence too, on the land and in the sea. To send your Creature to a
+place, point at the land with no ring in view and press the trigger. A
+quick press sends your Creature to the place that you pointed at when
+you pressed. A green ring shows that place for a moment. The sea is
+not a place for this: the ring is red there. The grip does not send
+the Creature. To stroke or slap, put your hand on the Creature. Set
+creature_command=0 to turn the commands of the trigger off. The grip
+on the land then sends the Creature.
+
+Set creature_command_line=0 in bwvr.ini to turn the green line off. Set
+creature_command_near_cm to change how near to your Hand an object must
+be to win over the place that you point at, in cm (4). With -1 each
+object that the grip can take wins, up to 15 cm from your Hand.
 
 A press of the trigger is one of two things. A quick press on an
-object with a halo makes your Creature act on that object. So does a
+object with a ring makes your Creature act on that object. So does a
 longer press, if you still point at that object when you let go. If
 you hold the trigger and move your hand away from the object, the
-press becomes a walk: the halo goes, an arc and a green ring show a
-point on the land, and the controller gives a tick. The press then
-stays a walk until you let go. No object takes the halo, also not the
-first object when you point at it again. Let go, and your Creature
-goes to the ring.
+press becomes a walk: the object loses its ring, an arc and a green
+ring show a point on the land, and the controller gives a tick. The
+press then stays a walk until you let go. No object takes the command,
+also not the first object when you point at it again. Let go, and your
+Creature goes to the ring.
 
 A press that starts on the land is a walk from its start. You move the
-ring over the land, and no tree, rock or villager takes the halo, also
-when you point at one. To send your Creature to an object, point at
-the object first and then press the trigger. Set
+ring over the land, and no tree, rock or villager takes the command,
+also when you point at one. To send your Creature to an object, point
+at the object first and then press the trigger. Set
 creature_command_rule=3 if a held press on an object must go to each
 object that you point at. Set creature_command_rule=2 if a held press
 on the land must also change to an object that you point at.

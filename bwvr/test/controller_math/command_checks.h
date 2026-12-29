@@ -748,6 +748,81 @@ inline void LiveChecks() {
           "a radius below 0 counts as 0", 0, 0);
   }
 
+  // THE OBJECT AT THE HAND (creature_command_near_cm).
+  {
+    Check(NearWins(0.0f, 4.0f, false) && NearWins(4.0f, 4.0f, false),
+          "an object that the Hand's point is in, or 4 cm from it, wins over "
+          "the aim", 1, 1);
+    Check(!NearWins(4.1f, 4.0f, false),
+          "a new object at 4.1 cm leaves the target to the aim", 0, 0);
+    Check(!NearWins(14.0f, 4.0f, false) && !NearWins(14.0f, 4.0f, true),
+          "an object of the wide pick at 14 cm leaves the target to the aim",
+          0, 0);
+    Check(NearWins(5.9f, 4.0f, true) && !NearWins(6.1f, 4.0f, true),
+          "the object at the Hand stays to 6 cm", 1, 1);
+    Check(NearWins(14.0f, -1.0f, false) && NearWins(23.0f, -1.0f, true),
+          "creature_command_near_cm=-1: each object that the grip acts on "
+          "wins", 1, 1);
+    Check(NearWins(0.0f, 0.0f, false) && !NearWins(0.5f, 0.0f, false) &&
+              NearWins(0.5f, 0.0f, true),
+          "creature_command_near_cm=0: only an object that the point is in is "
+          "a new target", 1, 1);
+    // A gap that goes 1 cm to each side of the reach: one change, not one in
+    // each frame.
+    bool at_hand = false;
+    int changes = 0;
+    for (int i = 0; i < 40; ++i) {
+      const bool now = NearWins(i % 2 == 0 ? 3.0f : 5.0f, 4.0f, at_hand);
+      if (now != at_hand) ++changes;
+      at_hand = now;
+    }
+    Check(changes == 1, "a hand that shakes at the reach gives one change",
+          changes, 1);
+  }
+
+  // THE AIM LINE (creature_command_line), at 100 units a meter: 10 m at the
+  // most and 5 cm at the least.
+  {
+    Check(AimLineLength(true, 140.0f, -1.0f, 1000.0f, 5.0f) == 140.0f,
+          "the line ends at the target",
+          AimLineLength(true, 140.0f, -1.0f, 1000.0f, 5.0f), 140.0);
+    Check(AimLineLength(true, 140.0f, 120.0f, 1000.0f, 5.0f) == 120.0f,
+          "the line does not go into the land in front of the target",
+          AimLineLength(true, 140.0f, 120.0f, 1000.0f, 5.0f), 120.0);
+    Check(AimLineLength(true, 1100.0f, -1.0f, 1000.0f, 5.0f) == 1100.0f,
+          "a target past the length with no target still has the whole line",
+          AimLineLength(true, 1100.0f, -1.0f, 1000.0f, 5.0f), 1100.0);
+    Check(AimLineLength(false, 0.0f, 57.0f, 1000.0f, 5.0f) == 57.0f,
+          "with no target the line ends at the land",
+          AimLineLength(false, 0.0f, 57.0f, 1000.0f, 5.0f), 57.0);
+    Check(AimLineLength(false, 0.0f, -1.0f, 1000.0f, 5.0f) == 1000.0f,
+          "with no target and no land the line has its full length",
+          AimLineLength(false, 0.0f, -1.0f, 1000.0f, 5.0f), 1000.0);
+    Check(AimLineLength(false, 0.0f, 0.0f, 1000.0f, 5.0f) == 0.0f,
+          "an aim point under the land gives no line", 0, 0);
+    Check(AimLineLength(true, 4.0f, -1.0f, 1000.0f, 5.0f) == 0.0f,
+          "a target 4 cm along the ray gives no line", 0, 0);
+    // The line with the ray and the body of the command: a hand 30 cm over
+    // flat land, 30 degrees down, and a tree of 20 units on the ray.
+    const float from[3] = {0.0f, 40.0f, 0.0f};
+    const float ray[3] = {0.8660254f, -0.5f, 0.0f};
+    const auto flat = [](float, float) { return 10.0f; };
+    const float land = RayLandDistance(from, ray, 3.0f, 1000.0f, flat);
+    const float to_land = AimLineLength(false, 0.0f, land, 1000.0f, 5.0f);
+    Check(fabs(to_land - 60.0f) < 0.1f,
+          "the line of a hand 30 cm over the land, 30 degrees down, is 60 cm "
+          "long", to_land, 60.0);
+    const float base[3] = {40.0f, 10.0f, 0.0f};
+    const BodyAim tree = AimAtBody(from, ray, base, 20.0f, 0.0f);
+    const float to_tree =
+        AimLineLength(true, tree.along,
+                      RayLandDistance(from, ray, 3.0f, tree.along, flat),
+                      1000.0f, 5.0f);
+    Check(tree.valid && tree.te < 0.1f && fabs(to_tree - 46.19f) < 0.1f,
+          "the line ends in the tree that the ray goes through", to_tree,
+          46.19);
+  }
+
   // THE GRIP AT A TARGET OF A COMMAND.
   {
     Check(GripAtTargetOf(true, 2.0f, 2.2f) == kGripTooFar,

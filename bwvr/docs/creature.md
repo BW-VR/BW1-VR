@@ -1150,12 +1150,14 @@ With no leash, the trigger does what it does in the plain game.
 | --- | --- |
 | The aim is on an object | A green ring on the land around the base of the object (`command_look=1`). With `command_look=0`, a green halo. In this section "the halo of the object" is that mark |
 | The aim is on no object | The arc and the ring show the land, in the same frame |
+| The trigger is up, `creature_command_line=1` | A thin green line shows the aim, to its target or to the land ("The aim line" in section 4.3) |
 | A press that began on the land (no object in the cone at the press), `creature_command_rule=3` and 4 | It is a walk command for as long as the trigger is held. The aim moves the land point, the arc and the ring follow it, and no object takes the halo or the command, also when the aim is on a tree, a rock or a villager. The far target of the grip has no halo in this time either (`CreatureCommandWalkHeld`), unless the grip holds it. The prompt is "Trigger Release to send". The aim must be on the object before the press to command the Creature to it |
 | A press that began on an object, with the aim on it, `creature_command_rule=4` | The halo of that object shows for as long as the aim stays on it. While the press is held, only that object is a target: no other object takes the halo |
 | The trigger stays down and the aim leaves that object, `creature_command_rule=4` | The walk mode. After 100 ms off the object (`kWalkLeaveS`) the press is a walk for the rest of it: the halo goes, the arc and the ring show the land point of the aim, the prompt is "Trigger Release to send", and the controller gives one tick. No object takes the target after that, also not the first object when the aim comes back to it. The release sends the Creature to the land point. An aim that is off the object for less than 100 ms does not start the walk |
 | The aim leaves the object of the press, `creature_command_rule=3` and 2 | The land shows in that frame. The object, or a different object, shows again when the aim is on it for 100 ms |
 | The aim comes onto an object while the arc shows, `creature_command_rule=2` | The object must stay in the aim for 100 ms (`kHeldCatchS`). Then its halo shows and the arc goes |
-| The glow of the Hand is on an object: the object that the grip acts on, within `hand_pick_cm` | That object is the target. The aim does not count |
+| The object that the grip acts on is within `creature_command_near_cm` (4 cm) of the Hand's point | That object is the target. The aim does not count |
+| The object that the grip acts on is farther from the Hand's point | The aim decides. The object is the target only when the aim is on it |
 | A tap: a release less than `creature_command_hold_ms` (250 ms) after the press | It acts on what showed at the press: the object of the press (packet `0x5D`), or the land point of the press (packet `0x5E`). A tap on your Creature is the leash click. A tap on an object is the command on that object also when the walk mode started in that time |
 | A hold: a later release | It acts on what shows at the release: the object with the halo (packet `0x5D`), or the land point of the ring (packet `0x5E`) |
 | A hold that ends on your Creature | The leash click, only when the press started on the Creature and is shorter than 450 ms. A press that started on the land or on an object does not take the Creature as a target, so the ring can go past it |
@@ -1260,11 +1262,66 @@ pose of the pointing hand, with the angle rule of `FarConeScore` and
 
 **An object near the Hand.** A command has no least distance from the Hand.
 The score takes 35 cm (`kFarMinHandM`) for a nearer object
-(`FarScoreMeters`). The object at the Hand is a target: the object that a
-press of the grip acts on, within `hand_pick_cm` of the Hand's point
-(`HandDirectNearObject`, the choice of `Choose`). It wins over the aim. So
-the trigger with the glow on a sailor in the water sends the Creature to him,
-as the grip does.
+(`FarScoreMeters`). The object that a press of the grip acts on
+(`HandDirectNearObject`, the choice of `Choose`) wins over the aim when its
+body is within `creature_command_near_cm` (4 cm of the room) of the Hand's
+point. It stays the target to 2 cm more (`NearWins`, `kNearKeepCm`). So the
+trigger with the Hand on a sailor in the water sends the Creature to him, as
+the grip does.
+
+The grip reaches farther than that: 15 cm for an object that the Hand can
+hold (`hand_wide_pick_cm`), 10 cm for a scroll, and up to 8 cm more for an
+object that moves. Past the near reach of the command such an object keeps
+its glow, because the grip takes it, and it is a candidate of the cone as
+each other object is. So a rock 10 cm from the finger does not take the
+command from the house that the player points at. The draw fills the list of
+the cone while a command can act (`FarFrameStep`). That does not depend on
+the object at the Hand, which turns only the grab from a distance off
+(`FarSelect`). With `creature_command_near_cm=-1` each object that the grip
+acts on wins over the aim.
+
+A press that began on an object at the Hand follows the same reach: when the
+Hand's point goes more than 6 cm from the object and the aim is not on it,
+the press becomes a walk (rule 4). A tap still acts on the object of the
+press.
+
+A known limit: the player's own Creature has the wide reach of the grip too
+(`hand_wide_creature`), and the near reach of the command does not count for
+it. With the Creature up to 15 cm from the Hand's point and no nearer object,
+a press of the trigger goes to the game (section 4.1), also when the aim is
+on a different object. The aim line does not show then.
+
+**The aim line** (`creature_command_line=1`, the default). While the trigger
+is up and a press of it is a command, a thin line goes from the aim point of
+the hand along the aim ray (`LineFrame`, `BuildCommandLine` in `overlay.cpp`):
+
+- With a target in the aim, the line ends at the body of the target.
+- With no target, it ends at the land point of the ray. When the ray meets no
+  land in the range of the command (`creature_command_max_m`), the line has
+  the length of the range, and 10 m with no range.
+- It ends at the land when the land comes before the target.
+
+The line has the look of the tether of the grab from a distance
+(`AddThinLine`), in the green of the trigger, with 45 percent of the light of
+the arc. No light runs along it. The mod makes it once a frame from the aim of
+that frame, so both eyes show the same line, and it moves only with the hand.
+There is no line in these cases:
+
+- The trigger is down. The arc shows then, or the ring of the object.
+- The far grab has its tether.
+- The aim is on the sky and on no target.
+- The object at the Hand is the target, because the aim does not count.
+- The leash is tied and the aim is on no target, because the land is no target
+  then.
+- The press would go to the game or to a panel (`Refuse` in
+  `creature_command.cpp`, and the test of the pump in `controllers.cpp`).
+
+The line is straight, because the ray that finds an object is straight. A
+press on the land sends the Creature to the land point of the arc (section
+4.2). For a flat aim that point is nearer than the end of the line: with the
+hand 30 cm over flat land and the aim 3 degrees down, the ray meets the land
+at about 5.7 m and the arc at about 2 m. The arc shows the point as soon as
+the trigger closes.
 
 **The list.** The list of the cone holds 128 objects. When it is full, a
 better target takes the place of the worst one. Each object is a valid target
@@ -1376,6 +1433,8 @@ give no shake. The scripted strokes are 15 cm long, so 4 strokes at 0.60 to
 | `creature_command_max_m` | -1 | The range from the head, in meters of the room along the floor. Less than 0 follows `far_grab_choice`: 10 m for 1 to 4, and 4 m for 0. 0 is no limit |
 | `far_grab_choice`, `far_grab_stay` | 2, 1 | The choice among the objects in the cone, and the target that stays (section 4.3, and `grab.md`). Test keys: Ctrl and Delete, Ctrl and Backspace |
 | `creature_command_behind_cm` | 30 | The land in front wins past this many cm of the room, plus 20 percent of the distance. -1 turns the rule off |
+| `creature_command_near_cm` | 4 | An object that the grip acts on wins over the aim when it is this near to the Hand's point, in cm of the room, and it stays to 2 cm more. 0: only an object that the point is in. -1: each object that the grip acts on, up to 15 cm away and more for an object that moves. -1 to 100. The switch "Command near" of the debug page changes between this value and -1 |
+| `creature_command_line` | 1 | 1: a thin green line shows the aim while the trigger is up ("The aim line" in section 4.3). 0: no line. The switch "Command line" of the debug page |
 | `creature_command_double_ms` | 500 | The time of a double press (section 5.2). 0 turns the double press off |
 | `command_look` | 1 | 1: the target of a command has a green ring on the land and no halo, a glow shows only a target of the grip, and the card says what the grip does at the target of a command ("The look of a target" in section 4.3, and section 4.6). 0: the green halo, and the card has the lines of the trigger only. The switch "Command look" of the debug page |
 | `teleport_reach_m`, `teleport_ring_cm` | 10, 11 | The arc and the ring of the land aim. See `god-view.md` |
@@ -1432,7 +1491,10 @@ that the command takes and each press that goes to the game with the reason,
 each release with what was sent, each shake with its strokes and speeds, each
 change of the leash, and one line each report window. A new target in the aim
 has its distance from the Hand, and a new target at the Hand has the line
-"the Hand is on the". Examples of the format:
+"the Hand is on the" with its gap. An object of the grip past
+`creature_command_near_cm` has the line "the grip acts on the" (40 at most),
+and each new end of the aim line has the line "the aim line shows" (20 at
+most). Examples of the format:
 
 ```
 creature cmd : creature_command_rule: creature_command_rule=4. A press that began on an object shows that object while the aim is on it. It becomes a walk when the aim is off the object for 100 ms, and it stays a walk. A press that began on the land stays a walk: no object takes it. A new object needs the aim within 3.0 degrees of its body and stays to 5.0 (creature_command_cone_deg, _keep_deg). It is at most 10.0 m of the room from the head (creature_command_max_m, 0 is no limit). The land wins when the ray meets it more than 30 cm, and 20 percent of the way to it, in front of the object (creature_command_behind_cm, -1 is off), frame 0
@@ -2152,6 +2214,27 @@ again in step 3, and the release sends packet `0x5E` with the land point. With
 `-Set "creature_command_rule=3"` the object shows again in step 3, and the
 release sends packet `0x5D` with the object. Steps 4 and 5 send packet `0x5D`
 with each rule.
+
+The kind `near` is for an object beside the Hand while the aim is on a
+different one (`creature_command_near_cm` and the aim line, section 4.3). The
+leash counts as on (`creature_command_test`), so no packet goes out. The steps
+stay at 100 units a meter:
+
+1. `seek` puts the Hand's point on a pig (`seek_plan=hold`,
+   `seek_class=Pig`), and `aimcmd` turns the aim to the nearest tree
+   (`command_test_class=Tree`). The turn moves the point, so the seek and the
+   aim come again.
+2. The last `seek` puts the point 10 cm over the pig (`seek_plan=up`,
+   `seek_step_cm=10`). A picture shows the line, and a tap of 6 frames
+   follows.
+3. `point` and `aimturn` aim at the land, 60 degrees down. A picture shows the
+   line to the land, and a second tap follows.
+
+Read the gap of the pig in the line `hand pick : the target is`. It must be
+from 5 to 15 cm. With the default, the first tap must give "the mod would send
+packet 0x5D with the Tree". With `-Set "creature_command_near_cm=-1"` it must
+name the Pig. With `-Set "creature_command_line=0"` the pictures have no
+line. No run has shown this kind yet.
 
 The kinds `gift` and `giftfree` are for the gift of an object (section
 2.9). `gift` puts the leash on first, with the grip from a distance. Then,

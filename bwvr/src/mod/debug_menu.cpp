@@ -343,6 +343,10 @@ int CreatureCommandRuleValue();
 void CreatureCommandRuleChange(const char* by);
 int CreatureCommandLookValue();
 void CreatureCommandLookChange(const char* by);
+int CreatureCommandNearValue();
+void CreatureCommandNearChange(const char* by);
+int CreatureCommandLineValue();
+void CreatureCommandLineChange(const char* by);
 int CreatureStayModeValue();
 void CreatureStayModeChange(const char* by);
 // The Creature with no press (controllers.cpp, ui_panel.cpp).
@@ -939,6 +943,12 @@ const Switch kSwitches[] = {
     {kGroupCreature, L"Command look", L"Mark of a target of the trigger",
      "command_look", CreatureCommandLookValue, CreatureCommandLookChange,
      L"halo|ring"},
+    {kGroupCreature, L"Command near", L"Near reach of the trigger in cm",
+     "creature_command_near_cm", CreatureCommandNearValue,
+     CreatureCommandNearChange, L""},
+    {kGroupCreature, L"Command line", L"Line along the aim of the trigger",
+     "creature_command_line", CreatureCommandLineValue,
+     CreatureCommandLineChange, L"off|on"},
     {kGroupCreature, L"Hold stay", L"Long grip makes the Creature stay",
      "creature_hold_stay", CreatureStayModeValue, CreatureStayModeChange,
      L"off|on"},
@@ -1582,6 +1592,12 @@ const wchar_t* const kTips[] = {
     L"Ring: a target of the trigger has a green ring on the land, and a glow "
     L"shows only what the grip acts on. Halo: a target of the trigger has a "
     L"green halo.",
+    // Command near
+    L"An object this near to the Hand takes the command from the aim, in cm. "
+    L"-1: each object that the grip takes does, up to 15 cm away.",
+    // Command line
+    L"On: a thin green line shows the aim of the trigger while the leash is "
+    L"on. Off: no line.",
     // Hold stay
     L"On: a long grip on the far Creature makes it stay. Off: the leash click "
     L"goes out when the grip closes, and no grip makes it stay.",

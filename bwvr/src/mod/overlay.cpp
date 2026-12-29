@@ -91,8 +91,10 @@
 //   ray_glow       the menu ray, the tether of the far grab and the arc of
 //                  the teleport get a glow and a light that runs along the
 //                  line from the hand outward (ray_glow_math.h). Only the
-//                  look of the line moves. With ray_glow_only=1 the glow is
-//                  the whole line, with no tube under it
+//                  look of the line moves. The aim line of a Creature
+//                  command has the glow with a light that does not run.
+//                  With ray_glow_only=1 the glow is the whole line, with no
+//                  tube under it
 //   gesture_trail  while the draw button is held, a ribbon follows the point
 //                  of the draw, the tip of the index finger, so the player
 //                  sees the gesture (gesture_trail_math.h). It has the room as
@@ -278,6 +280,8 @@ const float kArcValid[3] = {0.10f, 0.85f, 1.00f};
 const float kArcInvalid[3] = {1.00f, 0.15f, 0.10f};
 // The arc of a Creature command: green, the color of the trigger.
 const float kCommandValid[3] = {0.27f, 1.00f, 0.59f};
+// The aim line of a Creature command has this share of the light of the arc.
+const float kCommandLineLight = 0.45f;
 const float kArcAmbient = 0.60f;
 const float kTubeRadiusM = 0.006f;
 const float kMenuRay[3] = {1.00f, 0.95f, 0.75f};
@@ -604,9 +608,11 @@ uint32_t GlowColor(const float rgb[3], float opacity) {
 // a point at equal distances along it. The light of a point is the bright band
 // that runs from the first point of the line outward. units is the world
 // units in a meter of the room. half_width_m is the half width over a tube.
-// Nothing when ray_glow is off. True when the ribbon is in this frame.
+// Nothing when ray_glow is off. True when the ribbon is in this frame. With
+// steady no light runs along the line: its light is the same at all times.
 bool AddRayGlow(const float (*points)[3], int count, float units,
-                float half_width_m, const float color[3]) {
+                float half_width_m, const float color[3],
+                bool steady = false) {
   if (!g_ray_glow || count < 2 || !(units > 0.0f)) return false;
   if (count > overlay_math::kArcMaxPoints) count = overlay_math::kArcMaxPoints;
   if (g_glow_lines >= kGlowMaxLines) return false;
@@ -634,7 +640,9 @@ bool AddRayGlow(const float (*points)[3], int count, float units,
     glow_math::Point& p = g_glow_point[g_glow_points++];
     ray_glow_math::AlongPolyline(points, cumulative, count, s, p.p);
     const float meters = s / units;
-    const float band = ray_glow_math::Pulse(meters, g_seconds, period);
+    const float band = steady
+                           ? ray_glow_math::kSteady
+                           : ray_glow_math::Pulse(meters, g_seconds, period);
     const float fade = ray_glow_math::FadeIn(meters);
     const float core = ray_glow_math::CoreLight(band, only) * fade;
     const float rim = ray_glow_math::RimLight(band, only) * fade;
@@ -1203,6 +1211,41 @@ void BuildMarkRing() {
   }
 }
 
+// A THIN LINE from line[0] to line[1]: a tube of kFarTubeRadiusM with a glow
+// ribbon. The tether of the far grab and the aim line of a Creature command
+// have this look. Returns the triangles added.
+int AddThinLine(const float line[2][3], float units, const float color[3],
+                bool steady) {
+  const int start = g_count;
+  if (RayTube(AddRayGlow(line, 2, units, kFarGlowM, color, steady))) {
+    g_count += overlay_math::BuildTube(line, 2, kFarTubeRadiusM * units,
+                                       &g_world[g_count],
+                                       kMaxTriangles - g_count);
+  }
+  for (int t = start; t < g_count; ++t) {
+    for (int v = 0; v < 3; ++v) {
+      const float level =
+          overlay_math::LightLevel(g_world[t].n[v], kArcAmbient);
+      for (int k = 0; k < 3; ++k) g_color[t][v][k] = color[k] * level;
+    }
+  }
+  return g_count - start;
+}
+
+// THE AIM LINE OF A CREATURE COMMAND (creature_command_line=1,
+// creature_command.cpp): while the trigger is up, a thin line along the aim
+// ray to the target or to the land. It has the green of the trigger and less
+// light than the arc of a press, and no light runs along it. It never shows
+// in one frame with the arc or with the tether of the far grab. It draws with
+// overlay=0 too.
+void BuildCommandLine() {
+  float line[2][3], units = 0.0f;
+  if (!CreatureCommandLine(line, &units) || !(units > 0.0f)) return;
+  float color[3];
+  for (int k = 0; k < 3; ++k) color[k] = kCommandValid[k] * kCommandLineLight;
+  AddThinLine(line, units, color, true);
+}
+
 // THE TETHER OF A FAR GRAB (far_grab.cpp). After the lock, and while the game
 // takes from a far bulk source, a thin tube goes from the Hand's point to the
 // object. It draws with overlay=0 too. Nothing is drawn on the land under the
@@ -1212,26 +1255,12 @@ void BuildFar() {
   FarDraw d;
   if (!FarGrabDrawState(&d)) return;
   if (!d.locked || !d.valid) return;
-  const float units = d.units_per_meter;
-  const int start = g_count;
   float line[2][3];
   for (int i = 0; i < 3; ++i) {
     line[0][i] = d.hand[i];
     line[1][i] = d.object[i];
   }
-  if (RayTube(AddRayGlow(line, 2, units, kFarGlowM, kFarGold))) {
-    g_count += overlay_math::BuildTube(line, 2, kFarTubeRadiusM * units,
-                                       &g_world[g_count],
-                                       kMaxTriangles - g_count);
-  }
-  for (int t = start; t < g_count; ++t) {
-    for (int v = 0; v < 3; ++v) {
-      const float level =
-          overlay_math::LightLevel(g_world[t].n[v], kArcAmbient);
-      for (int k = 0; k < 3; ++k) g_color[t][v][k] = kFarGold[k] * level;
-    }
-  }
-  g_far_triangles = g_count - start;
+  g_far_triangles = AddThinLine(line, d.units_per_meter, kFarGold, false);
   static int said = 0;
   if (said < 5 && g_far_triangles > 0) {
     ++said;
@@ -2163,6 +2192,7 @@ void OverlayFrame() {
   BuildTeleport();
   BuildCommand();
   BuildCommandRing();
+  BuildCommandLine();
   BuildMarkRing();
   BuildMenuRay();
   BuildFar();

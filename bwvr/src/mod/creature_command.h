@@ -36,6 +36,11 @@ bool CreatureCommandHalo(FarDraw* out, bool* far_target);
 // the target of the command. False for none. The ring has no arc.
 bool CreatureCommandRing(TeleportDraw* out);
 
+// overlay.cpp, creature_command_line=1: the line along the aim ray while the
+// trigger is up and a press of it is a command. The two ends are in the
+// world. False for no line.
+bool CreatureCommandLine(float line[2][3], float* units);
+
 // hint_card.cpp: command_look=1, so the card says what the grip does at the
 // target of a command.
 bool CreatureCommandLookOn();

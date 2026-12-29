@@ -37,10 +37,14 @@
 //   green halo. A press and a release of the trigger with the aim on it sends
 //   the game's packet 0x5D through fn_005D4180.
 // - An object at the Hand is a target too: the object that a press of the
-//   grip acts on, within hand_pick_cm of the Hand's point. It is the target,
-//   and the aim ray does not count. An object in the aim is a target at each
-//   distance from the Hand. Over the sea the arc has no land point, so a
-//   press on no object sends nothing.
+//   grip acts on, when its body is within creature_command_near_cm of the
+//   Hand's point. It is the target, and the aim ray does not count. The grip
+//   reaches farther, and there the aim decides. An object in the aim is a
+//   target at each distance from the Hand. Over the sea the arc has no land
+//   point, so a press on no object sends nothing.
+// - THE AIM LINE (creature_command_line=1). While the trigger is up and a
+//   press of it is a command, a thin green line shows the aim ray to its
+//   target or to the land (LineFrame).
 // - A press with the aim on no object shows the arc of the teleport and a
 //   green ring on the land. The release sends the game's packet 0x5E with
 //   that land point. A tap, a press shorter than creature_command_hold_ms,
@@ -101,6 +105,7 @@
 #include <windows.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -141,6 +146,7 @@ bool HandDirectConeAt(int index, void** object, float position[3]);
 float HandDirectRadius(void* object);
 bool HandDirectSeen(const float at[3], float radius);
 bool HandDirectNearObject(void** object, float position[3]);
+float HandDirectNearGapCm();
 bool HandDirectObjectLives(void* object, void* table);
 const char* HandDirectClass(void* object);
 bool HandDirectLiving(void* object);
@@ -296,6 +302,12 @@ struct Settings {
   float max_m = -1.0f;     // creature_command_max_m: 0 is no limit. Less than
                            // 0 follows far_grab_choice: 10 m, or 4 m for 0
   int behind_cm = 30;      // creature_command_behind_cm: -1 turns it off
+  // creature_command_near_cm: an object that the grip acts on wins over the
+  // aim only this near to the Hand's point. -1: at each distance.
+  int near_cm = 4;
+  // creature_command_line: 1 shows a thin line along the aim while the
+  // trigger is up. 0 shows none.
+  int line = 1;
   // creature_command_double_ms: a second press on the same object this soon
   // after the first press ties the leash. 0 turns the double press off.
   int double_ms = 500;
@@ -306,6 +318,9 @@ struct Settings {
   bool test_keys = false;  // test_keys: Ctrl and numpad 5 change the rule
 };
 Settings g_settings;
+// The value that the switch of creature_command_near_cm on the debug page goes
+// to from -1: the value of the ini, or 4 when the ini has -1.
+int g_near_on_cm = 4;
 bool g_ready = false;
 bool g_hooked = false;
 
@@ -368,6 +383,7 @@ struct Target {
   float te;
   float head_m;       // meters of the room from the head, along the floor
   bool at_hand;       // the object at the Hand's point, not in the aim
+  float gap_cm;       // of at_hand: from the Hand's point to its body
   bool can_tie;       // the leash can go on it (CanTie)
   bool holds_leash;   // the leash is tied to it now
   void* table;        // the first word of the object at the selection, for
@@ -436,6 +452,17 @@ float g_arc_room[overlay_math::kArcMaxPoints][3];
 // the object that it is on.
 FarDraw g_halo = {};
 void* g_halo_object = nullptr;
+
+// THE AIM LINE (creature_command_line), latched once a frame for both eyes.
+struct AimLine {
+  bool active;
+  float ends[2][3];  // in the world: the aim point, and the end
+  float units;       // world units in a meter of the room
+};
+AimLine g_line = {};
+// The hand could command in the last pump (CreatureCommandPumpTrigger): no
+// panel, menu, grab, far grab or teleport has the trigger.
+bool g_pump_ok = false;
 
 // The shake, and the leash as the last frame saw it.
 command_math::ShakeState g_shake = {};
@@ -590,6 +617,11 @@ command_math::AimRule AimRuleNow() {
   }
   return rule;
 }
+
+// The aim line: its length with no target and no land when the rule has no
+// range, and the least length of a line, in meters of the room.
+const float kLineMostM = 10.0f;
+const float kLineLeastM = 0.05f;
 
 // The land height at a world point, with the sea and the places off the map
 // at 0, as the teleport has it.
@@ -776,6 +808,35 @@ void LogLook(const char* from) {
          g_frame);
 }
 
+// The line of creature_command_near_cm, at the start and at each change on the
+// debug page.
+void LogNear(const char* from) {
+  if (g_settings.near_cm < 0) {
+    ModLog("creature cmd : %s: creature_command_near_cm=-1. Each object that "
+           "the grip acts on at the Hand wins over the aim, at each distance "
+           "that the grip reaches, frame %llu", from, g_frame);
+  } else {
+    ModLog("creature cmd : %s: creature_command_near_cm=%d. An object that "
+           "the grip acts on wins over the aim within %d cm of the room of "
+           "the Hand's point, and it stays to %.0f cm. A farther object is a "
+           "target only when the aim is on it, frame %llu", from,
+           g_settings.near_cm, g_settings.near_cm,
+           g_settings.near_cm + command_math::kNearKeepCm, g_frame);
+  }
+}
+
+// The line of creature_command_line, at the start and at each change on the
+// debug page.
+void LogLine(const char* from) {
+  ModLog("creature cmd : %s: creature_command_line=%d. %s, frame %llu", from,
+         g_settings.line,
+         g_settings.line != 0
+             ? "While the trigger is up and a press of it is a command, a "
+               "thin green line shows the aim, to the target or to the land"
+             : "No line shows the aim of the trigger",
+         g_frame);
+}
+
 void Init() {
   if (g_ready) return;
   g_ready = true;
@@ -819,6 +880,11 @@ void Init() {
   g_settings.double_ms = IniInt("creature_command_double_ms", 500);
   if (g_settings.double_ms < 0) g_settings.double_ms = 0;
   if (g_settings.double_ms > 2000) g_settings.double_ms = 2000;
+  g_settings.near_cm = IniInt("creature_command_near_cm", 4);
+  if (g_settings.near_cm < -1) g_settings.near_cm = -1;
+  if (g_settings.near_cm > 100) g_settings.near_cm = 100;
+  g_near_on_cm = g_settings.near_cm >= 0 ? g_settings.near_cm : 4;
+  g_settings.line = IniInt("creature_command_line", 1) != 0 ? 1 : 0;
   g_settings.look = IniInt("command_look", 1) != 0 ? 1 : 0;
   g_settings.test_keys = IniInt("test_keys", 0) != 0;
   command_math::ShakeReset(&g_shake);
@@ -857,6 +923,8 @@ void Init() {
     ModLog("creature cmd : creature_command_double_ms=0, so a double press "
            "does not tie the leash");
   }
+  LogNear("creature_command_near_cm");
+  LogLine("creature_command_line");
   LogLook("command_look");
   if (g_settings.test_keys) {
     ModLog("keys         : Ctrl with numpad 5 changes creature_command_rule "
@@ -902,6 +970,33 @@ void CreatureCommandLookChange(const char* by) {
 int CreatureCommandLookValue() {
   if (!g_ready || !g_settings.on) return kDebugCannot;
   return g_settings.look;
+}
+
+// The switch of creature_command_near_cm on the debug page: the reach in cm,
+// or -1.
+void CreatureCommandNearChange(const char* by) {
+  if (!g_ready || !g_settings.on) return;
+  g_settings.near_cm = g_settings.near_cm < 0 ? g_near_on_cm : -1;
+  ControllersGesturePulse(0.5f, g_settings.near_cm >= 0 ? 0.30f : 0.08f);
+  LogNear(by);
+}
+
+int CreatureCommandNearValue() {
+  if (!g_ready || !g_settings.on) return kDebugCannot;
+  return g_settings.near_cm;
+}
+
+// The switch of creature_command_line on the debug page.
+void CreatureCommandLineChange(const char* by) {
+  if (!g_ready || !g_settings.on) return;
+  g_settings.line = g_settings.line != 0 ? 0 : 1;
+  ControllersGesturePulse(0.5f, g_settings.line != 0 ? 0.30f : 0.08f);
+  LogLine(by);
+}
+
+int CreatureCommandLineValue() {
+  if (!g_ready || !g_settings.on) return kDebugCannot;
+  return g_settings.line;
 }
 
 namespace {
@@ -1333,6 +1428,82 @@ void AimLand() {
   }
 }
 
+// --- the aim line ----------------------------------------------------------------
+
+// THE AIM LINE of this frame (creature_command_line=1): from the aim point
+// along the aim ray of the frame to the target of the ray, or to the land
+// point of the ray. So the player sees what the aim is on before the press.
+// The line is straight, as the ray that finds an object is. A press on the
+// land shows the arc, whose land point is nearer for a flat aim.
+//
+// It shows only while a press of the trigger would be a command: the cone is
+// on (g_live), the last pump let the hand act, and Refuse has no reason. It
+// does not show at the same time as the arc (the trigger is down then) or the
+// line of the far grab. An object at the Hand has no line, because the aim
+// does not count there. While the leash is tied, the land is no target, so
+// only a target has a line.
+void LineFrame(const Facts& f, bool have, bool tied) {
+  if (g_settings.line == 0 || !g_live || g_claim || g_trigger || !g_pump_ok) {
+    return;
+  }
+  if (Refuse(f, have) != nullptr) return;
+  const bool target = g_target.kind != kTargetNone;
+  if (target ? g_target.at_hand : tied) return;
+  FarDraw far_draw = {};
+  if (FarGrabDrawState(&far_draw) && far_draw.locked) return;
+  TeleportInput in;
+  float origin[3], direction[3], eye[3], units = 0.0f;
+  if (!ControllersTeleportInput(&in) || !in.have_aim ||
+      !ControllersFarRay(origin, direction, &units, eye) || !(units > 0.0f)) {
+    return;
+  }
+  // A press with the aim on the sky does nothing.
+  if (!target && controller_math::ArcIsSky(in.direction)) return;
+  const command_math::AimRule rule = AimRuleNow();
+  const float most = (rule.max_m > 0.0f ? rule.max_m : kLineMostM) * units;
+  // The place of the target along the ray of this frame, from its body.
+  float along = 0.0f;
+  if (target) {
+    const command_math::BodyAim aim = command_math::AimAtBody(
+        origin, direction, g_target.position, g_target.height, 0.0f);
+    if (!aim.valid) return;
+    along = aim.along;
+  }
+  float step = 0.03f * units;
+  if (step < 1.5f) step = 1.5f;
+  const float land = command_math::RayLandDistance(
+      origin, direction, step, target ? along : most, LandHeight);
+  const float length = command_math::AimLineLength(target, along, land, most,
+                                                   kLineLeastM * units);
+  if (!(length > 0.0f)) return;
+  g_line.active = true;
+  g_line.units = units;
+  for (int k = 0; k < 3; ++k) {
+    g_line.ends[0][k] = origin[k];
+    g_line.ends[1][k] = origin[k] + direction[k] * length;
+  }
+  // One line in the log for each new end: an object, or the land.
+  static int said = 0;
+  static const void* said_object = &said;
+  const void* object = target ? g_target.object : nullptr;
+  if (said < 20 && object != said_object) {
+    ++said;
+    said_object = object;
+    char end[80];
+    if (target) {
+      _snprintf_s(end, sizeof(end), _TRUNCATE, "The aim is on the %s %p",
+                  g_target.name, object);
+    } else {
+      strcpy_s(end, land >= 0.0f ? "The aim is on the land"
+                                 : "The aim meets no land in that length");
+    }
+    ModLog("creature cmd : the aim line shows (creature_command_line=1). %s. "
+           "The line is %.2f m of the room long and ends at %.1f %.1f %.1f, "
+           "frame %llu", end, length / units, g_line.ends[1][0],
+           g_line.ends[1][1], g_line.ends[1][2], g_frame);
+  }
+}
+
 // --- the shake -------------------------------------------------------------------
 
 // Once a frame: the grip of this frame goes to the detector. A shake acts
@@ -1454,6 +1625,28 @@ void LeashFrame(const Facts& f, bool have) {
   }
   g_have_leash_object = true;
   g_leash_object_was = f.leash_object;
+}
+
+// Whether the object at the Hand (HandDirectNearObject) is in the near reach
+// of a command. One line in the log for each new object that is not.
+bool NearReach(void* object, bool current) {
+  const float gap_cm = HandDirectNearGapCm();
+  if (command_math::NearWins(gap_cm, static_cast<float>(g_settings.near_cm),
+                             current)) {
+    return true;
+  }
+  static int said = 0;
+  static void* said_object = nullptr;
+  if (said < 40 && said_object != object) {
+    ++said;
+    said_object = object;
+    ModLog("creature cmd : the grip acts on the %s %p, %.1f cm of the room "
+           "from the Hand's point. That is past creature_command_near_cm=%d, "
+           "so the aim decides the target of the trigger, frame %llu",
+           HandDirectClass(object), object, gap_cm, g_settings.near_cm,
+           g_frame);
+  }
+  return false;
 }
 
 }  // namespace
@@ -1723,6 +1916,7 @@ void CreatureCommandSelect() {
     t.height = height;
     t.te = s.te;
     t.at_hand = false;
+    t.gap_cm = 0.0f;
     t.can_tie = false;
     t.holds_leash = false;
     t.table = *static_cast<void* const*>(object);
@@ -1732,18 +1926,24 @@ void CreatureCommandSelect() {
     nears[slot] = near_deg;
     if (is_current) current = slot;
   };
-  // AN OBJECT AT THE HAND. The object that a press of the grip acts on is
-  // within hand_pick_cm of the Hand's point, and the aim ray starts beside it
-  // or past it. That object is the target: the trigger sends the Creature to
-  // the object that the Hand is on, as the game's own press on it does
-  // (fn_005D3930).
+  // AN OBJECT AT THE HAND. The aim ray starts beside an object at the Hand's
+  // point, or past it. When the grip acts on that object, it is the target:
+  // the trigger sends the Creature to the object that the Hand is on, as the
+  // game's own press on it does (fn_005D3930). Only within
+  // creature_command_near_cm of the point (NearWins). The grip reaches farther
+  // (hand_pick_cm, hand_wide_pick_cm, scroll_reach_cm), and past the near
+  // reach of the command the aim decides. The object is then a candidate of
+  // the cone as each other object is. The draw fills the list of the cone in
+  // each frame with g_live, also while the object at the Hand turns the grab
+  // from a distance off (FarFrameStep and FarSelect in hand_direct.cpp).
   int at_hand = -1;
   {
     void* object = nullptr;
     float at[3];
     if (HandDirectNearObject(&object, at) && object != f.creature &&
         ValidTarget(object) && (!tied || object == f.leash_object) &&
-        (only == nullptr || object == only)) {
+        (only == nullptr || object == only) &&
+        NearReach(object, last.at_hand && last.object == object)) {
       at_hand = count;
       Target& t = found[count];
       t.kind = kTargetObject;
@@ -1753,6 +1953,7 @@ void CreatureCommandSelect() {
       t.height = 0.0f;
       t.te = 0.0f;
       t.at_hand = true;
+      t.gap_cm = HandDirectNearGapCm();
       t.can_tie = false;
       t.holds_leash = false;
       t.table = *static_cast<void* const*>(object);
@@ -1863,10 +2064,11 @@ void CreatureCommandSelect() {
                 "second press ties the leash to it"
               : "A press of the trigger sends the Creature to it";
       if (g_target.at_hand) {
-        ModLog("creature cmd : the Hand is on the %s %p, at %.1f %.1f %.1f. "
-               "%s, frame %llu", g_target.name, g_target.object,
-               g_target.position[0], g_target.position[1],
-               g_target.position[2], does, g_frame);
+        ModLog("creature cmd : the Hand is on the %s %p, at %.1f %.1f %.1f, "
+               "%.1f cm of the room from the Hand's point. %s, frame %llu",
+               g_target.name, g_target.object, g_target.position[0],
+               g_target.position[1], g_target.position[2], g_target.gap_cm,
+               does, g_frame);
       } else {
         const float dx = g_target.position[0] - hand[0],
                     dy = g_target.position[1] - hand[1],
@@ -1890,6 +2092,7 @@ bool CreatureCommandPumpTrigger(bool trigger, bool ok) {
   Init();
   const bool was = g_trigger;
   g_trigger = trigger;
+  g_pump_ok = ok;
   if (!g_settings.on) {
     g_claim = false;
     g_press = command_math::kPressNone;
@@ -2033,6 +2236,7 @@ void CreatureCommandFrame() {
   PollRuleKey();
   g_draw.active = false;
   g_halo.active = false;
+  g_line.active = false;
   g_live = false;
   g_leashed = false;
   g_tied = false;
@@ -2073,6 +2277,8 @@ void CreatureCommandFrame() {
     g_target.kind = kTargetNone;
     return;
   }
+
+  LineFrame(f, have, tied);
 
   // The drawn hand points while a press of a command is held.
   if (g_claim) {
@@ -2225,6 +2431,15 @@ bool CreatureCommandRing(TeleportDraw* out) {
                : "does not have it as its far target",
            g_frame);
   }
+  return true;
+}
+
+bool CreatureCommandLine(float line[2][3], float* units) {
+  if (!g_line.active) return false;
+  for (int i = 0; i < 2; ++i) {
+    for (int k = 0; k < 3; ++k) line[i][k] = g_line.ends[i][k];
+  }
+  *units = g_line.units;
   return true;
 }
 

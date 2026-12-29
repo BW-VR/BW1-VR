@@ -1211,14 +1211,14 @@ void BuildMarkRing() {
   }
 }
 
-// A THIN LINE from line[0] to line[1]: a tube of kFarTubeRadiusM with a glow
+// A THIN LINE along count points: a tube of kFarTubeRadiusM with a glow
 // ribbon. The tether of the far grab and the aim line of a Creature command
 // have this look. Returns the triangles added.
-int AddThinLine(const float line[2][3], float units, const float color[3],
-                bool steady) {
+int AddThinLine(const float (*line)[3], int count, float units,
+                const float color[3], bool steady) {
   const int start = g_count;
-  if (RayTube(AddRayGlow(line, 2, units, kFarGlowM, color, steady))) {
-    g_count += overlay_math::BuildTube(line, 2, kFarTubeRadiusM * units,
+  if (RayTube(AddRayGlow(line, count, units, kFarGlowM, color, steady))) {
+    g_count += overlay_math::BuildTube(line, count, kFarTubeRadiusM * units,
                                        &g_world[g_count],
                                        kMaxTriangles - g_count);
   }
@@ -1233,17 +1233,17 @@ int AddThinLine(const float line[2][3], float units, const float color[3],
 }
 
 // THE AIM LINE OF A CREATURE COMMAND (creature_command_line=1,
-// creature_command.cpp): while the trigger is up, a thin line along the aim
-// ray to the target or to the land. It has the green of the trigger and less
-// light than the arc of a press, and no light runs along it. It never shows
-// in one frame with the arc or with the tether of the far grab. It draws with
-// overlay=0 too.
+// creature_command.cpp): while the trigger is up, a thin line straight to the
+// target, or with no target along the arc of a press to its land point. It
+// has the green of the trigger and less light than the arc of a press, and no
+// light runs along it. It never shows in one frame with the arc of a press or
+// with the tether of the far grab. It draws with overlay=0 too.
 void BuildCommandLine() {
-  float line[2][3], units = 0.0f;
-  if (!CreatureCommandLine(line, &units) || !(units > 0.0f)) return;
+  TeleportDraw d;
+  if (!CreatureCommandLine(&d) || !(d.units_per_meter > 0.0f)) return;
   float color[3];
   for (int k = 0; k < 3; ++k) color[k] = kCommandValid[k] * kCommandLineLight;
-  AddThinLine(line, units, color, true);
+  AddThinLine(d.points, d.count, d.units_per_meter, color, true);
 }
 
 // THE TETHER OF A FAR GRAB (far_grab.cpp). After the lock, and while the game
@@ -1260,7 +1260,7 @@ void BuildFar() {
     line[0][i] = d.hand[i];
     line[1][i] = d.object[i];
   }
-  g_far_triangles = AddThinLine(line, d.units_per_meter, kFarGold, false);
+  g_far_triangles = AddThinLine(line, 2, d.units_per_meter, kFarGold, false);
   static int said = 0;
   if (said < 5 && g_far_triangles > 0) {
     ++said;

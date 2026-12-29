@@ -2103,7 +2103,7 @@ format are those of the meshes. Two sources use it:
   the arc and the world stay where they are, and the clock is read once a
   frame, so both eyes show the same light. With `ray_glow=0` the lines are
   plain tubes. The aim line of a Creature command (`creature.md`, "The aim
-  line") has the ribbon of the tether with no band: its light is the same
+  line") has the ribbon of the tether, along the arc too, with no band: its light is the same
   along the line and at all times (`kSteady`).
 - **The glow alone** (`ray_glow_only=1`, the default, `ray_glow_math.h`).
   The ribbon is the whole line: no tube is under it. The ribbon is 0.96 cm

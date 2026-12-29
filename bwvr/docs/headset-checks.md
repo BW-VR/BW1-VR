@@ -135,8 +135,9 @@ want.
     shake that does nothing. Also wrong: a green ring on the land that is
     hard to see or that you take for a target of the grip, or a glow on a
     thing that the grip does not take. Point at a thing with a rock beside
-    your hand. Wrong: the Creature goes to the rock, or the thin green line
-    of the aim is too bright, too faint or in the way.
+    your hand. Wrong: the Creature goes to the rock, the thin green line
+    of the aim is too bright, too faint or in the way, its end on the land
+    shakes, or a tap sends the Creature to a place that is not its end.
 
 ### Miracles
 

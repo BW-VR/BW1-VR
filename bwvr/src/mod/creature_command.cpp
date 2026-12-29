@@ -43,8 +43,9 @@
 //   target at each distance from the Hand. Over the sea the arc has no land
 //   point, so a press on no object sends nothing.
 // - THE AIM LINE (creature_command_line=1). While the trigger is up and a
-//   press of it is a command, a thin green line shows the aim ray to its
-//   target or to the land (LineFrame).
+//   press of it is a command, a thin green line shows where the press goes:
+//   the aim ray to its target, or with no target the arc of the press to its
+//   land point (LineFrame).
 // - A press with the aim on no object shows the arc of the teleport and a
 //   green ring on the land. The release sends the game's packet 0x5E with
 //   that land point. A tap, a press shorter than creature_command_hold_ms,
@@ -305,8 +306,8 @@ struct Settings {
   // creature_command_near_cm: an object that the grip acts on wins over the
   // aim only this near to the Hand's point. -1: at each distance.
   int near_cm = 4;
-  // creature_command_line: 1 shows a thin line along the aim while the
-  // trigger is up. 0 shows none.
+  // creature_command_line: 1 shows a thin line to the target or to the land
+  // point of a press while the trigger is up. 0 shows none.
   int line = 1;
   // creature_command_double_ms: a second press on the same object this soon
   // after the first press ties the leash. 0 turns the double press off.
@@ -453,13 +454,9 @@ float g_arc_room[overlay_math::kArcMaxPoints][3];
 FarDraw g_halo = {};
 void* g_halo_object = nullptr;
 
-// THE AIM LINE (creature_command_line), latched once a frame for both eyes.
-struct AimLine {
-  bool active;
-  float ends[2][3];  // in the world: the aim point, and the end
-  float units;       // world units in a meter of the room
-};
-AimLine g_line = {};
+// THE AIM LINE (creature_command_line), latched once a frame for both eyes:
+// two points to a target, or the points of the arc of a press.
+TeleportDraw g_line = {};
 // The hand could command in the last pump (CreatureCommandPumpTrigger): no
 // panel, menu, grab, far grab or teleport has the trigger.
 bool g_pump_ok = false;
@@ -618,9 +615,7 @@ command_math::AimRule AimRuleNow() {
   return rule;
 }
 
-// The aim line: its length with no target and no land when the rule has no
-// range, and the least length of a line, in meters of the room.
-const float kLineMostM = 10.0f;
+// The least length of the aim line to a target, in meters of the room.
 const float kLineLeastM = 0.05f;
 
 // The land height at a world point, with the sea and the places off the map
@@ -832,7 +827,8 @@ void LogLine(const char* from) {
          g_settings.line,
          g_settings.line != 0
              ? "While the trigger is up and a press of it is a command, a "
-               "thin green line shows the aim, to the target or to the land"
+               "thin green line shows where it goes: straight to the target, "
+               "or along the arc of the press to its land point"
              : "No line shows the aim of the trigger",
          g_frame);
 }
@@ -1295,21 +1291,22 @@ void SmoothAim(TeleportInput* in, bool reset) {
 
 // THE LAND AIM of one frame: the arc of the teleport in the God view and in
 // the immersive view, a straight ray on the table, and the land point. The
-// Creature can go to any land on the map. The sea is not a target.
-void EvaluateLand(const TeleportInput& in) {
-  g_aim.have = false;
-  g_aim.valid = false;
-  g_aim.why = "no aim";
-  g_draw.active = true;
-  g_draw.valid = false;
-  g_draw.count = 0;
-  g_draw.ring = false;
-  g_draw.units_per_meter = in.units_per_meter;
-  g_draw.ring_cm = static_cast<float>(g_settings.ring_cm);
+// Creature can go to any land on the map. The sea is not a target. A press
+// gives g_aim and g_draw (AimLand), and the aim line has its own (LineFrame).
+void EvaluateLand(const TeleportInput& in, Aim* aim, TeleportDraw* draw) {
+  aim->have = false;
+  aim->valid = false;
+  aim->why = "no aim";
+  draw->active = true;
+  draw->valid = false;
+  draw->count = 0;
+  draw->ring = false;
+  draw->units_per_meter = in.units_per_meter;
+  draw->ring_cm = static_cast<float>(g_settings.ring_cm);
   const float* o = in.origin_m;
   const float* d = in.direction;
   if (controller_math::ArcIsSky(d)) {
-    g_aim.why = "the aim is the sky";
+    aim->why = "the aim is the sky";
     return;
   }
   const auto ground = [](float x, float z) { return TeleportGround(x, z); };
@@ -1325,7 +1322,7 @@ void EvaluateLand(const TeleportInput& in) {
   bool got = false;
   if (table) {
     if (!have_pose) {
-      g_aim.why = "the table is not known";
+      aim->why = "the table is not known";
       return;
     }
     const float s = in.units_per_meter;
@@ -1337,16 +1334,16 @@ void EvaluateLand(const TeleportInput& in) {
     for (int i = 0; i < 3; ++i) {
       end_room[i] = got ? room_hit[i] : o[i] + d[i] * 3.0f;
     }
-    RoomToWorld(in, o, g_draw.points[0]);
-    RoomToWorld(in, end_room, g_draw.points[1]);
-    g_draw.count = 2;
+    RoomToWorld(in, o, draw->points[0]);
+    RoomToWorld(in, end_room, draw->points[1]);
+    draw->count = 2;
     if (got) {
       RoomToWorld(in, room_hit, hit);
       hit[1] = TeleportGround(hit[0], hit[2]);
     }
   } else {
     if (god && !have_pose) {
-      g_aim.why = "the God view is not known";
+      aim->why = "the God view is not known";
       return;
     }
     float sea_room;
@@ -1361,7 +1358,7 @@ void EvaluateLand(const TeleportInput& in) {
         o, d, speed, controller_math::kArcGravity, sea_room - 0.5f,
         controller_math::kArcMaxSeconds);
     if (!(t_end > 0.02f)) {
-      g_aim.why = "the hand is below the sea level";
+      aim->why = "the hand is below the sea level";
       return;
     }
     const int n = controller_math::ArcPoints(
@@ -1374,38 +1371,38 @@ void EvaluateLand(const TeleportInput& in) {
     if (got) {
       const int keep = segment + 1;
       for (int i = 0; i < keep; ++i) {
-        for (int k = 0; k < 3; ++k) g_draw.points[i][k] = world[i][k];
+        for (int k = 0; k < 3; ++k) draw->points[i][k] = world[i][k];
       }
-      for (int k = 0; k < 3; ++k) g_draw.points[keep][k] = hit[k];
-      g_draw.count = keep + 1;
-      if (segment == 0 && world[0][1] <= hit[1]) g_draw.count = 0;
+      for (int k = 0; k < 3; ++k) draw->points[keep][k] = hit[k];
+      draw->count = keep + 1;
+      if (segment == 0 && world[0][1] <= hit[1]) draw->count = 0;
     } else {
       for (int i = 0; i < n; ++i) {
-        for (int k = 0; k < 3; ++k) g_draw.points[i][k] = world[i][k];
+        for (int k = 0; k < 3; ++k) draw->points[i][k] = world[i][k];
       }
-      g_draw.count = n;
+      draw->count = n;
     }
   }
   if (!got) {
-    g_aim.why = "the arc meets no land";
+    aim->why = "the arc meets no land";
     return;
   }
-  g_aim.have = true;
+  aim->have = true;
   for (int k = 0; k < 3; ++k) {
-    g_aim.target[k] = hit[k];
-    g_draw.target[k] = hit[k];
+    aim->target[k] = hit[k];
+    draw->target[k] = hit[k];
   }
-  g_draw.ring = true;
+  draw->ring = true;
   if (!(hit[0] >= 0.0f && hit[0] < 5120.0f && hit[2] >= 0.0f &&
         hit[2] < 5120.0f)) {
-    g_aim.why = "the target is off the map";
+    aim->why = "the target is off the map";
   } else if (!(hit[1] > 0.0f)) {
-    g_aim.why = "the target is the sea";
+    aim->why = "the target is the sea";
   } else {
-    g_aim.valid = true;
-    g_aim.why = "the target is land";
+    aim->valid = true;
+    aim->why = "the target is land";
   }
-  g_draw.valid = g_aim.valid;
+  draw->valid = aim->valid;
 }
 
 // The land aim of now, from the smoothed aim pose. The first aim of a press
@@ -1415,7 +1412,7 @@ void AimLand() {
   if (ControllersTeleportInput(&in) && in.have_aim) {
     SmoothAim(&in, g_aim_reset);
     g_aim_reset = false;
-    EvaluateLand(in);
+    EvaluateLand(in, &g_aim, &g_draw);
     ++g_aim_frames;
   } else {
     g_aim.have = false;
@@ -1430,18 +1427,28 @@ void AimLand() {
 
 // --- the aim line ----------------------------------------------------------------
 
-// THE AIM LINE of this frame (creature_command_line=1): from the aim point
-// along the aim ray of the frame to the target of the ray, or to the land
-// point of the ray. So the player sees what the aim is on before the press.
-// The line is straight, as the ray that finds an object is. A press on the
-// land shows the arc, whose land point is nearer for a flat aim.
+// THE AIM LINE of this frame (creature_command_line=1), from the aim pose of
+// the frame. It shows where a press of the trigger sends the Creature:
+//
+//   - With a target in the aim: a straight line along the aim ray to the
+//     body of the target, as the ray that finds an object is straight.
+//   - With no target: the arc of a press to its land point (EvaluateLand). The
+//     filter of a press starts again at the press, so its first arc has the
+//     aim pose of the frame with no filter, and this line is that arc. With
+//     no land point (the sky, the sea, off the map) a press sends nothing, and
+//     there is no line.
+//
+// The arc starts along the aim ray, so the two have the same start and
+// direction at the hand, and a change of the target moves the far end. The
+// target has the bands of AimRule, so an aim at the border of the cone does
+// not change the line in each frame.
 //
 // It shows only while a press of the trigger would be a command: the cone is
 // on (g_live), the last pump let the hand act, and Refuse has no reason. It
-// does not show at the same time as the arc (the trigger is down then) or the
-// line of the far grab. An object at the Hand has no line, because the aim
-// does not count there. While the leash is tied, the land is no target, so
-// only a target has a line.
+// does not show at the same time as the arc of a press (the trigger is down
+// then) or the line of the far grab. An object at the Hand has no line,
+// because the aim does not count there. While the leash is tied, the land is
+// no target, so only a target has a line.
 void LineFrame(const Facts& f, bool have, bool tied) {
   if (g_settings.line == 0 || !g_live || g_claim || g_trigger || !g_pump_ok) {
     return;
@@ -1451,37 +1458,38 @@ void LineFrame(const Facts& f, bool have, bool tied) {
   if (target ? g_target.at_hand : tied) return;
   FarDraw far_draw = {};
   if (FarGrabDrawState(&far_draw) && far_draw.locked) return;
-  TeleportInput in;
-  float origin[3], direction[3], eye[3], units = 0.0f;
-  if (!ControllersTeleportInput(&in) || !in.have_aim ||
-      !ControllersFarRay(origin, direction, &units, eye) || !(units > 0.0f)) {
-    return;
-  }
-  // A press with the aim on the sky does nothing.
-  if (!target && controller_math::ArcIsSky(in.direction)) return;
-  const command_math::AimRule rule = AimRuleNow();
-  const float most = (rule.max_m > 0.0f ? rule.max_m : kLineMostM) * units;
-  // The place of the target along the ray of this frame, from its body.
-  float along = 0.0f;
   if (target) {
-    const command_math::BodyAim aim = command_math::AimAtBody(
+    float origin[3], direction[3], eye[3], units = 0.0f;
+    if (!ControllersFarRay(origin, direction, &units, eye) ||
+        !(units > 0.0f)) {
+      return;
+    }
+    // The place of the target along the ray of this frame, from its body.
+    const command_math::BodyAim body = command_math::AimAtBody(
         origin, direction, g_target.position, g_target.height, 0.0f);
-    if (!aim.valid) return;
-    along = aim.along;
+    if (!body.valid) return;
+    float step = 0.03f * units;
+    if (step < 1.5f) step = 1.5f;
+    const float land = command_math::RayLandDistance(
+        origin, direction, step, body.along, LandHeight);
+    const float length =
+        command_math::AimLineLength(body.along, land, kLineLeastM * units);
+    if (!(length > 0.0f)) return;
+    g_line.count = 2;
+    g_line.units_per_meter = units;
+    for (int k = 0; k < 3; ++k) {
+      g_line.points[0][k] = origin[k];
+      g_line.points[1][k] = origin[k] + direction[k] * length;
+    }
+  } else {
+    TeleportInput in;
+    if (!ControllersTeleportInput(&in) || !in.have_aim) return;
+    Aim aim = {};
+    EvaluateLand(in, &aim, &g_line);
+    g_line.active = false;
+    if (!aim.valid || g_line.count < 2) return;
   }
-  float step = 0.03f * units;
-  if (step < 1.5f) step = 1.5f;
-  const float land = command_math::RayLandDistance(
-      origin, direction, step, target ? along : most, LandHeight);
-  const float length = command_math::AimLineLength(target, along, land, most,
-                                                   kLineLeastM * units);
-  if (!(length > 0.0f)) return;
   g_line.active = true;
-  g_line.units = units;
-  for (int k = 0; k < 3; ++k) {
-    g_line.ends[0][k] = origin[k];
-    g_line.ends[1][k] = origin[k] + direction[k] * length;
-  }
   // One line in the log for each new end: an object, or the land.
   static int said = 0;
   static const void* said_object = &said;
@@ -1489,18 +1497,17 @@ void LineFrame(const Facts& f, bool have, bool tied) {
   if (said < 20 && object != said_object) {
     ++said;
     said_object = object;
-    char end[80];
+    char end[96];
     if (target) {
-      _snprintf_s(end, sizeof(end), _TRUNCATE, "The aim is on the %s %p",
-                  g_target.name, object);
+      _snprintf_s(end, sizeof(end), _TRUNCATE,
+                  "It is straight, to the target %s %p", g_target.name, object);
     } else {
-      strcpy_s(end, land >= 0.0f ? "The aim is on the land"
-                                 : "The aim meets no land in that length");
+      strcpy_s(end, "It is the arc of a press, to its land point");
     }
-    ModLog("creature cmd : the aim line shows (creature_command_line=1). %s. "
-           "The line is %.2f m of the room long and ends at %.1f %.1f %.1f, "
-           "frame %llu", end, length / units, g_line.ends[1][0],
-           g_line.ends[1][1], g_line.ends[1][2], g_frame);
+    const float* to = g_line.points[g_line.count - 1];
+    ModLog("creature cmd : the aim line shows (creature_command_line=1). %s, "
+           "and it ends at %.1f %.1f %.1f, %d points, frame %llu", end, to[0],
+           to[1], to[2], g_line.count, g_frame);
   }
 }
 
@@ -2192,6 +2199,18 @@ bool CreatureCommandPumpTrigger(bool trigger, bool ok) {
                    "meets %.1f %.1f %.1f (%s), frame %llu",
                    g_press_aim.target[0], g_press_aim.target[1],
                    g_press_aim.target[2], g_press_aim.why, g_frame);
+            // The aim line of the last frame, against the arc of the press.
+            if (g_line.active && g_line.units_per_meter > 0.0f) {
+              const float* to = g_line.points[g_line.count - 1];
+              const float dx = to[0] - g_press_aim.target[0],
+                          dy = to[1] - g_press_aim.target[1],
+                          dz = to[2] - g_press_aim.target[2];
+              ModLog("creature cmd : the aim line ended at %.1f %.1f %.1f, "
+                     "%.1f cm of the room from the land point of the press, "
+                     "frame %llu", to[0], to[1], to[2],
+                     sqrtf(dx * dx + dy * dy + dz * dz) /
+                         g_line.units_per_meter * 100.0f, g_frame);
+            }
           } else {
             ModLog("creature cmd : the trigger closes with the aim on no "
                    "object. It does not go to the game. The arc of the press "
@@ -2434,12 +2453,9 @@ bool CreatureCommandRing(TeleportDraw* out) {
   return true;
 }
 
-bool CreatureCommandLine(float line[2][3], float* units) {
+bool CreatureCommandLine(TeleportDraw* out) {
   if (!g_line.active) return false;
-  for (int i = 0; i < 2; ++i) {
-    for (int k = 0; k < 3; ++k) line[i][k] = g_line.ends[i][k];
-  }
-  *units = g_line.units;
+  *out = g_line;
   return true;
 }
 

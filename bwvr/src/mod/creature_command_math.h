@@ -410,17 +410,15 @@ inline bool NearWins(float gap_cm, float near_cm, bool current) {
   return gap_cm <= near_cm + (current ? kNearKeepCm : 0.0f);
 }
 
-// THE AIM LINE (creature_command_line): how long the line along the aim ray
-// is. have_target says that the aim is on an object, and along is how far
-// that object is along the ray. land is how far the land point of the ray is,
-// and less than 0 when the ray meets no land. most is the length with no
-// target and no land. The line ends at the object or at the land, the nearer
-// of the two, so it does not go into the land. 0 is no line: the line would
-// be shorter than least. All are in world units.
-inline float AimLineLength(bool have_target, float along, float land,
-                           float most, float least) {
-  float length = have_target ? along : most;
-  if (land >= 0.0f && land < length) length = land;
+// THE AIM LINE TO A TARGET (creature_command_line): how long the line along
+// the aim ray is. along is how far the target is along the ray. land is how
+// far the land point of the ray is, and less than 0 when the ray meets no
+// land before the target. The line ends at the target or at the land, the
+// nearer of the two, so it does not go into the land. 0 is no line: the line
+// would be shorter than least. All are in world units. With no target the
+// line is the arc of a press and does not need this function.
+inline float AimLineLength(float along, float land, float least) {
+  const float length = land >= 0.0f && land < along ? land : along;
   return length >= least ? length : 0.0f;
 }
 

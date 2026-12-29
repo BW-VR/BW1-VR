@@ -1596,8 +1596,8 @@ const wchar_t* const kTips[] = {
     L"An object this near to the Hand takes the command from the aim, in cm. "
     L"-1: each object that the grip takes does, up to 15 cm away.",
     // Command line
-    L"On: a thin green line shows the aim of the trigger while the leash is "
-    L"on. Off: no line.",
+    L"On: with the leash on, a thin green line shows where a press of the "
+    L"trigger sends the Creature. Off: no line.",
     // Hold stay
     L"On: a long grip on the far Creature makes it stay. Off: the leash click "
     L"goes out when the grip closes, and no grip makes it stay.",

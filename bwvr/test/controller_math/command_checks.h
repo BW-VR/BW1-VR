@@ -780,47 +780,79 @@ inline void LiveChecks() {
           changes, 1);
   }
 
-  // THE AIM LINE (creature_command_line), at 100 units a meter: 10 m at the
-  // most and 5 cm at the least.
+  // THE AIM LINE TO A TARGET (creature_command_line), at 100 units a meter: 5
+  // cm at the least.
   {
-    Check(AimLineLength(true, 140.0f, -1.0f, 1000.0f, 5.0f) == 140.0f,
-          "the line ends at the target",
-          AimLineLength(true, 140.0f, -1.0f, 1000.0f, 5.0f), 140.0);
-    Check(AimLineLength(true, 140.0f, 120.0f, 1000.0f, 5.0f) == 120.0f,
+    Check(AimLineLength(140.0f, -1.0f, 5.0f) == 140.0f,
+          "the line ends at the target", AimLineLength(140.0f, -1.0f, 5.0f),
+          140.0);
+    Check(AimLineLength(140.0f, 120.0f, 5.0f) == 120.0f,
           "the line does not go into the land in front of the target",
-          AimLineLength(true, 140.0f, 120.0f, 1000.0f, 5.0f), 120.0);
-    Check(AimLineLength(true, 1100.0f, -1.0f, 1000.0f, 5.0f) == 1100.0f,
-          "a target past the length with no target still has the whole line",
-          AimLineLength(true, 1100.0f, -1.0f, 1000.0f, 5.0f), 1100.0);
-    Check(AimLineLength(false, 0.0f, 57.0f, 1000.0f, 5.0f) == 57.0f,
-          "with no target the line ends at the land",
-          AimLineLength(false, 0.0f, 57.0f, 1000.0f, 5.0f), 57.0);
-    Check(AimLineLength(false, 0.0f, -1.0f, 1000.0f, 5.0f) == 1000.0f,
-          "with no target and no land the line has its full length",
-          AimLineLength(false, 0.0f, -1.0f, 1000.0f, 5.0f), 1000.0);
-    Check(AimLineLength(false, 0.0f, 0.0f, 1000.0f, 5.0f) == 0.0f,
-          "an aim point under the land gives no line", 0, 0);
-    Check(AimLineLength(true, 4.0f, -1.0f, 1000.0f, 5.0f) == 0.0f,
+          AimLineLength(140.0f, 120.0f, 5.0f), 120.0);
+    Check(AimLineLength(140.0f, 160.0f, 5.0f) == 140.0f,
+          "land behind the target does not make the line longer",
+          AimLineLength(140.0f, 160.0f, 5.0f), 140.0);
+    Check(AimLineLength(4.0f, -1.0f, 5.0f) == 0.0f,
           "a target 4 cm along the ray gives no line", 0, 0);
-    // The line with the ray and the body of the command: a hand 30 cm over
-    // flat land, 30 degrees down, and a tree of 20 units on the ray.
+    Check(AimLineLength(140.0f, 0.0f, 5.0f) == 0.0f,
+          "an aim point under the land gives no line", 0, 0);
+    // A hand 30 cm over flat land, 30 degrees down, and a tree of 20 units
+    // on the ray.
     const float from[3] = {0.0f, 40.0f, 0.0f};
     const float ray[3] = {0.8660254f, -0.5f, 0.0f};
     const auto flat = [](float, float) { return 10.0f; };
-    const float land = RayLandDistance(from, ray, 3.0f, 1000.0f, flat);
-    const float to_land = AimLineLength(false, 0.0f, land, 1000.0f, 5.0f);
-    Check(fabs(to_land - 60.0f) < 0.1f,
-          "the line of a hand 30 cm over the land, 30 degrees down, is 60 cm "
-          "long", to_land, 60.0);
     const float base[3] = {40.0f, 10.0f, 0.0f};
     const BodyAim tree = AimAtBody(from, ray, base, 20.0f, 0.0f);
-    const float to_tree =
-        AimLineLength(true, tree.along,
-                      RayLandDistance(from, ray, 3.0f, tree.along, flat),
-                      1000.0f, 5.0f);
+    const float to_tree = AimLineLength(
+        tree.along, RayLandDistance(from, ray, 3.0f, tree.along, flat), 5.0f);
     Check(tree.valid && tree.te < 0.1f && fabs(to_tree - 46.19f) < 0.1f,
           "the line ends in the tree that the ray goes through", to_tree,
           46.19);
+  }
+
+  // THE AIM LINE AT A CHANGE OF THE TARGET. With no target the line is the arc
+  // of a press, and with a target it is the aim ray. The two start at one
+  // point in one direction, so a change of the target moves the far end and
+  // not the line at the hand. In meters of the room, with a reach of 10 m and
+  // a hand 30 cm over flat land.
+  {
+    using namespace controller_math;
+    const auto flat = [](float, float) { return 0.0f; };
+    const float from[3] = {0.0f, 0.3f, 0.0f};
+    const float speed = ArcLaunchSpeed(kArcGravity, 10.0f);
+    const float downs[3] = {3.0f, 10.0f, 30.0f};
+    for (int a = 0; a < 3; ++a) {
+      const float angle = downs[a] * 3.14159265f / 180.0f;
+      const float ray[3] = {cosf(angle), -sinf(angle), 0.0f};
+      float arc[kArcSteps + 1][3], hit[3] = {0.0f, 0.0f, 0.0f};
+      const float t_end = ArcEndTime(from, ray, speed, kArcGravity, -0.5f,
+                                     kArcMaxSeconds);
+      const int n = ArcPoints(from, ray, speed, kArcGravity, t_end, kArcSteps,
+                              arc);
+      int segment = 0;
+      const bool got = ArcLandHit(arc, n, flat, hit, &segment);
+      Check(got && arc[0][0] == from[0] && arc[0][1] == from[1],
+            "the arc of a press starts at the aim point, as the ray does",
+            arc[0][1], from[1]);
+      // How far the arc is under the ray, at each of its points to 40 cm.
+      float most = 0.0f;
+      for (int i = 0; i < n && arc[i][0] <= 0.4f; ++i) {
+        const float under = from[1] + arc[i][0] * ray[1] / ray[0] - arc[i][1];
+        if (under > most) most = under;
+      }
+      Check(most < 0.012f,
+            "the arc and the ray are less than 1.2 cm apart in the first 40 "
+            "cm", most, 0.012);
+      const float land = RayLandDistance(from, ray, 0.03f, 20.0f, flat);
+      Check(hit[0] < land * ray[0],
+            "the land point of a press is nearer than the land point of the "
+            "ray", hit[0], land * ray[0]);
+      if (a == 0) {
+        Check(fabs(hit[0] - 1.98f) < 0.02f,
+              "an aim 3 degrees down sends the Creature to 2 m, not to 5.7 m",
+              hit[0], 1.98);
+      }
+    }
   }
 
   // THE GRIP AT A TARGET OF A COMMAND.

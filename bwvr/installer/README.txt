@@ -1132,10 +1132,17 @@ the Creature. To stroke or slap, put your hand on the Creature. Set
 creature_command=0 to turn the commands of the trigger off. The grip
 on the land then sends the Creature.
 
-Set creature_command_line=0 in bwvr.ini to turn the green line off. Set
-creature_command_near_cm to change how near to your Hand an object must
-be to win over the place that you point at, in cm (4). With -1 each
-object that the grip can take wins, up to 15 cm from your Hand.
+The thin green line shows where a press sends your Creature: straight
+to the object that you point at, or in an arc to a place on the land.
+When you point at the sea or high at the sky, there is no line, and a
+press sends your Creature nowhere. There is also no line while your
+Hand is at an object that is the target. Set creature_command_line=0
+in bwvr.ini to turn the line off.
+
+Set creature_command_near_cm in bwvr.ini to change how near to your
+Hand an object must be to win over the place that you point at, in cm
+(4). With -1 each object that the grip can take wins, up to 15 cm from
+your Hand.
 
 A press of the trigger is one of two things. A quick press on an
 object with a ring makes your Creature act on that object. So does a

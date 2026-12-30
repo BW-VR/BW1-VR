@@ -23,6 +23,10 @@ Related docs: `grab.md` (the grip), `throw.md` (the throw), `creature.md`
 - The right button of the mouse casts. The cast kind (pour, release, press)
   is a field of the seed info.
 - A shake of the pointer (the scribble gesture) cancels.
+- The match of the game is strict: most templates have one start point and one
+  direction. When the game matched nothing at the end of a draw, the mod
+  compares the shape of the draw with the gestures that the game asks for,
+  from any start point and in both directions (`gesture_assist=1`).
 - The mod puts the Hand at the real hand in the Grain state. The grip casts.
   A shake of the real hand or a short press of the second face button
   cancels. The trigger makes a carried seed active. The mod gives a target
@@ -184,6 +188,11 @@ part in it. `0x00579F70` (thiscall on the list, `(index, path, result)`,
 `ret 0xC`) tests one template. An unused debug function (`0x0057B980`) runs
 it on every template and prints the names.
 
+`fn_0057A050` fills the result of a match: the gesture type (`+0x00`), 1 for
+a path that runs backward (`+0x04`), the first and the last corner of the
+match in the path (`+0x08`, `+0x09`), and the number of the template
+(`+0x0A`).
+
 **On a match** `fn_005CE420(1)` clears the ring, sets the cooldown
 `GInterface+0x378` to 0.4 s (`0x00BF1AF8`) and starts Immersion effect 3. Its
 first call (`0x00689790`, which the symbol file names
@@ -223,6 +232,80 @@ The mod draws a gesture with the real hand through the game's own ring.
   never clears a stroke.
 - A pre hook on `fn_005CEAD0` drops the game's own samples of the pointer
   while the controller owns it.
+
+### The shape of a draw (`gesture_assist=1`)
+
+The rules of the match are hard on a hand in the air. The start direction of
+a template decides, only some templates accept the path backward, and the
+errors of the turns add up. The ten heart templates start at the tip and go
+up the left side, and none of them accepts the path backward. So a heart
+that starts at the dip between its two halves never matches, and a heart that
+goes up the right side first never matches.
+
+With `gesture_assist=1` the mod reads the shape at the end of the draw. The
+code is in `gesture_air.cpp`, with the pure math in `gesture_shape_math.h`.
+
+- **The game comes first.** Its live match on each frame stays as it is. A
+  gesture that the game matches never gets to the assist.
+- **The path.** The mod keeps the pixel of each frame since the start of the
+  draw or since the last match of the game. The points of the 0.4 s wait
+  after a match can be the end of the last gesture or the start of the next
+  one. So the path counts with them and without them, and the better answer
+  stays.
+- **The time.** When the draw button opens and the game matched nothing since
+  its last match, the mod compares the path with the templates. It takes only
+  the types that the game asked for in its last pass (the call of
+  `fn_00579F10` for each type gives them).
+- **The answer.** `fn_00579F10` then says yes for that type, with the result
+  filled as the game fills it. The game does the rest: the step of the
+  chain, the packet, the sound and the picture. The ring keeps the path for
+  that time.
+- **A match that sends nothing.** In a fight `fn_005CFDE0` can match a
+  gesture and send nothing, because the line from your Creature to the other
+  one is blocked. It then does not clear the ring. So the type waits for up
+  to 1 s, and the match says yes on each pass. The wait ends when the
+  cooldown `GInterface+0x378` starts: only a match that went through
+  (`fn_005CE420`) raises it, so no gesture goes out two times. A match of the
+  game itself that sent nothing at the end of a draw waits in the same way.
+- **The hand.** The hand gets the refused pulse when a draw gave nothing, and
+  when the game did not take the type in 1 s. After a match in the same draw
+  a rest that gives nothing has no pulse.
+
+**The measure.** The path and the template each become 48 points at even
+steps. Each point has a place and the line of the path there, with no sign.
+The score is the mean distance from each point to the nearest point of the
+other shape, in sizes of the shape. So the start point, the direction, the
+size, the speed and the count of samples do not count. The path takes turns
+of up to 18 degrees and a stretch of the width of up to 1.6. A quarter turn
+stays a different gesture (the four forks). The length of the path for its
+size must be 0.55 to 1.8 times that of the template, so one line is not the
+line up and down of the vertical gesture.
+
+**The heart.** The templates of the game are open: they stop on the way down
+the right side. The mod also compares with each heart closed, and with each
+closed heart with a quarter left out at 8 places. A path with a gap of less
+than 0.3 of its length also counts as a closed one.
+
+**The spirals.** The spiral and the inverse spiral differ only in the way
+they wind, and so do the two square spirals. When the game asks for both of a
+pair, the way that the path winds decides.
+
+**The limits.** The best type gets the answer when its score is under the
+limit of the type (`MostScore`, 0.15 to 0.30, the heart 0.24) and the next
+type is 0.04 behind. After a match in the same draw the limit is 0.8 times
+that, and the next type must be 0.08 behind, because the end of the drawn
+gesture can look like a new one.
+
+**What the assist never does.** It never gives the circle (a cast needs its
+real path), the scribble (it ends a chain or drops a miracle) and the square
+wave (it can start a story of the game). It does nothing with a miracle or an
+object in the Hand, after a draw that did not end with the release of the
+draw button, and for a path that is too short: a box under a fifth or a path
+under half of `gesture_size_cm`. So a tap of B stays a tap.
+
+`GestureAirForce(type, why)` puts a type in the same wait for a gesture that
+the player chose in another way. No picture comes on the land then, because
+the ring holds no path.
 
 ## A miracle in the Hand in the plain game [V]
 
@@ -2175,6 +2258,7 @@ so the plain game has no flat band.
 | `hint_card_style` | 1 | 1: the book is a page of parchment with dark ink, as the hint cards. 0: the dark panel with white letters. The key of the hint cards (`controller-hints.md`, 9.5) |
 | `debug_all_miracles` | 0 | 1: each town of the player knows every miracle of the game, its Worship Site shows up to 6 of them, and each site has no limit of prayer power. A save keeps the miracles of the towns. For tests |
 | `debug_all_book` | 0 | 1: the book shows the 34 miracles and power levels of the game on 6 pages of 6, and each take puts the miracle in the Hand with `CreateSpellIntoHand`. The town learns nothing. 0: the book shows the icons of the Worship Sites. For tests |
+| `gesture_assist` | 1 | 1: a draw that the game did not match is read by its shape, from any start point and in both directions (see "The shape of a draw"). 0: only the match of the game reads a draw |
 | `gesture_point` | 1 | 1: the tip of the index finger draws a gesture. 0: the grip point draws it. Not in the launcher |
 | `gesture_trail` | 1 | 1: a ribbon follows the point of the draw (see "The trail at the fingertip"). 0: no trail. Not in the launcher: each player has the trail, and a save of the launcher removes the key (`launcher.md`, "Retired keys") |
 
@@ -2194,7 +2278,8 @@ changes `spell_book_orbs`, "Book point" changes `spell_book_point`, "Book
 pull" changes `spell_book_pull_cm` between
 0 and its value in `bwvr.ini` (10 when that is 0), "Book bubble" changes
 `spell_book_bubble`, "Miracle hand" changes `miracle_hand`, "Gesture point"
-changes `gesture_point` (grip or fingertip), "Gesture trail" changes
+changes `gesture_point` (grip or fingertip), "Gesture assist" changes
+`gesture_assist`, "Gesture trail" changes
 `gesture_trail`, "Circle aim" changes `miracle_circle_aim` (hand or ray),
 and "Explosion aim" changes `miracle_point_aim` (hand or ray). The hand that does not point gives a long pulse for
 1 and a short pulse for 0. These switches have no key of the keyboard. Choose
@@ -2328,6 +2413,22 @@ The tag `spell book` has the book:
   requests, the Miracles in the Hand, the refusals and the draws of the
   picture. One more line has the frames with the game's bubble, its draws,
   and the parts that the game made.
+
+The tag `gesture` has these lines for the shape of a draw:
+
+- At the first use: the value of `gesture_assist`, and the count of the
+  shapes from the templates of the game.
+- `the shape of the draw`: for each draw with no match since the last match
+  of the game, the types that the game asks for, the best type with its score
+  and its limit, the next type with its score, and the answer. The line also
+  comes with `gesture_assist=0`, with `but gesture_assist=0` at its end. A
+  score of 9 says that no type fits.
+- `its path on a square of 100 (x,y)`: the path as 32 points, y down.
+- `the game knew the ... at the end of the draw and sent nothing, so it waits
+  for the game`: a match of the game that was blocked.
+- `the game took the ...` or `the game did not take the ...`: the end of the
+  wait, with its reason and the frame.
+- `the ... waits for the game (...)`: a call of `GestureAirForce`.
 
 The tag `gesture panel` has the gesture pictures:
 
@@ -2511,6 +2612,17 @@ new draw, a full buffer, the same count of points at 72, 90 and 120 Hz, the
 ribbon of a line and of a curve, and the place of the eye from the camera
 matrix.
 
+The math test (`gesture_shape_checks.h`) covers the shape of a draw, with
+shapes that it makes from formulas: a closed and an open heart from 8 start
+points in both directions with a turn and a wrong width, a star from each
+corner, the four forks, the two spirals, one line and a V that are no
+gesture, a type that the game does not ask for, the limits before and after a
+match, a tap, the size, the points of the wait after a match, and the path
+for the log. It has no template of the game.
+
+The shape of a draw has a recipe: `creature_recipe.ps1 -Kind fight` with the
+start and the direction of the trace in `-Set` (`creature.md`, section 6.10).
+
 The trail has a recipe: `village_run.ps1 -Kind miracle -Icon 3` with
 `-Set "backend=dxwrapper\ddraw.dll;test_frame_rate=60"` and the steps of the
 recipe with `shot@1240+1 shot@1300+1 shot@1360+1` added to the first draw (the
@@ -2596,6 +2708,10 @@ desktop run can prove are in `roadmap.md`, R12.
 
 ## Limits
 
+- When the game asks for the two spirals of a pair, a spiral that starts at
+  the inner end winds the other way. The mod then gives no answer for most of
+  these draws. The game itself matches some of them as the type of the
+  template that accepts the path backward.
 - A cancel takes a power up off together with the miracle: the game takes
   the power up off first.
 - The trigger does not make a carried seed active outside the influence.

@@ -145,7 +145,9 @@ want.
     moves and you did not move it, you cannot reach a good place, the aim
     takes the wrong Creature when the two are close, an attack is hard to
     aim at a height, the gold mark is hard to see, or a special move that
-    looks right does nothing. Turn the palm up in the fight. Wrong: a
+    looks right does nothing. Draw the heart of Heal from the top, from the
+    tip and in both directions. Wrong: your Creature does not heal, or a
+    different miracle comes. Turn the palm up in the fight. Wrong: a
     gesture on the sheet that does nothing in the fight, or a sheet that is
     hard to read. Tap B in the fight, put the hand on a move of the book and
     close the grip or press the trigger. Wrong: the move does not come, an
@@ -169,10 +171,11 @@ want.
     land with the ray for Storm or a shield, point the ray of an Explosion
     at the land and press, and try the switch "Gesture point" (debug page,
     Miracles). Take a miracle out with a shake and with a tap of B. Wrong: a
-    draw that looks right and does not match (say which), a circle that gets
-    a different size or place on the land, a ray, a trail or the ring of the
-    Explosion on the land that is hard to see or hard to aim, or a way out
-    that acts by accident or not at all.
+    draw that looks right and does not match (say which, and where you
+    started it), a miracle that comes from a wave with B down, a circle that
+    gets a different size or place on the land, a ray, a trail or the ring of
+    the Explosion on the land that is hard to see or hard to aim, or a way
+    out that acts by accident or not at all.
 19. **Water on a fire.** Set a house on fire with a Fireball, and pour Water
     on it. Wrong: the fire does not go out, the pour looks wrong, a second
     hand, or a red flow on the hand that looks wrong or is not on your hand.

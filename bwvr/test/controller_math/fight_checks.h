@@ -267,23 +267,29 @@ inline void FightChecks() {
           1);
     Check(!ForceGive(&f, false) && f.state == kForceWaits && f.blocked,
           "with no free line the answer waits", f.state, kForceWaits);
-    ForceStep(&f, false, 10.2);
+    ForceStep(&f, false, false, 10.2);
     Check(f.state == kForceWaits, "it waits for the next question", f.state,
           kForceWaits);
     Check(ForceGive(&f, true) && f.state == kForceGiven && !f.blocked,
           "with a free line the game gets the match", f.state, kForceGiven);
-    Check(!ForceAsked(f, 9, true, 10.2), "and it gets it one time only", 0, 0);
-    ForceStep(&f, true, 10.2);
+    Check(!ForceAsked(f, 9, true, 10.2), "and it gets it one time in a step", 0, 0);
+    ForceStep(&f, false, false, 10.2);
+    Check(f.state == kForceWaits, "with no pause the answer waits again",
+          f.state, kForceWaits);
+    ForceGive(&f, true);
+    ForceStep(&f, true, true, 10.3);
     Check(f.state == kForceTaken, "the pause of the gestures shows the take",
           f.state, kForceTaken);
     ForceStart(&f, 9, 20.0);
-    ForceStep(&f, true, 20.5);
-    Check(f.state == kForceWaits,
-          "the pause of an older gesture is not the take", f.state,
-          kForceWaits);
+    ForceStep(&f, true, false, 20.5);
+    Check(f.state == kForceLate, "a different gesture ends the wait", f.state,
+          kForceLate);
+    ForceStep(&f, true, true, 20.6);
+    Check(f.state == kForceLate, "and the end stays", f.state, kForceLate);
+    ForceStart(&f, 9, 20.0);
     Check(!ForceAsked(f, 9, true, 21.0), "after 1 s the game gets no match", 0,
           0);
-    ForceStep(&f, false, 21.0);
+    ForceStep(&f, false, false, 21.0);
     Check(f.state == kForceLate, "after 1 s the press is late", f.state,
           kForceLate);
     ForceStart(&f, 0, 30.0);

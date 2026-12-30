@@ -997,6 +997,14 @@ shape that you draw with the mouse. Draw it in front of you, as you
 see it, about 30 cm across. A gold trail follows your fingertip while
 you draw. Moves of the Hand without B do not draw.
 
+A gesture can start at any point and go both ways: a heart can start at
+the top, at the tip or at a side. Only a spiral must start at its outer
+end. The mod reads the full shape when you let go of B, so draw it to
+its end and then let go of B. The hand gives a short, light pulse when
+the shape is no gesture that the game asks for. Set gesture_assist=0 in
+bwvr.ini for the rules of the game alone: the start point, the
+direction and each corner.
+
 The spell book is the other way. Tap B on your right hand, or press
 X on your left hand: a book opens over your left hand with each miracle that your Worship Sites can
 give you now, each in its orb of the game. Put your right hand
@@ -1224,7 +1232,7 @@ You can also hold B and draw the gesture of a move in the air. Open
 your grip first. Turn the palm of your left hand up to see the gesture
 of the special move, and of each miracle that your Creature knows. In
 a fight, only these moves work. The miracles of your Worship Sites do
-not.
+not. As for each miracle, a gesture can start at any point.
 
 These settings are in bwvr.ini and in the debug window. Each one is on
 with 1 and off with 0: fight_far (the attack from a distance),

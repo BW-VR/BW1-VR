@@ -285,8 +285,8 @@ inline int PressRays(const float origin[3], const float direction[3],
 
 // A MOVE WITH NO DRAWING (spell_book_fight=1). The game asks once a frame for
 // each gesture of a fight (fn_005CFDE0), and it sends the move of the first
-// one that fits the path. A press on the book gives the game that answer one
-// time, with no path (GestureAirForce in gesture_air.cpp). The game asks only
+// one that fits the path. A press on the book gives the game that answer with
+// no path (GestureAirForce in gesture_air.cpp). The game asks only
 // while the player can give a move: its queue has room, the action of the
 // interface is the fight, and its left button is up. So the answer waits for
 // the question for kForceSeconds at most.
@@ -296,8 +296,12 @@ inline int PressRays(const float origin[3], const float direction[3],
 // game takes the gesture first, so a line that is not free loses the move. So
 // the answer waits for a free line too.
 //
-// A match starts the pause of the gestures (GInterface+0x378), in the same
-// step. That shows that the game took the answer.
+// A match that sends a move starts the pause of the gestures
+// (GInterface+0x378), in the same step. That shows that the game took the
+// answer. With no pause the game sent nothing, so the answer waits again.
+//
+// An answer that comes from the shape of a draw waits in the same way
+// (gesture_assist=1), also outside a fight.
 const double kForceSeconds = 1.0;
 
 enum ForceState {
@@ -339,12 +343,19 @@ inline bool ForceGive(Force* f, bool line_free) {
   return true;
 }
 
-// After each gesture step of the game. pause: the pause of the gestures runs.
-inline void ForceStep(Force* f, bool pause, double now) {
-  if (f->state == kForceGiven) {
-    f->state = pause ? kForceTaken : kForceLate;
-  } else if (f->state == kForceWaits && now >= f->until) {
-    f->state = kForceLate;
+inline bool ForceWaiting(const Force& f) {
+  return f.state == kForceWaits || f.state == kForceGiven;
+}
+
+// After each gesture step of the game. went: the pause of the gestures
+// started in this step. took: it started for the type of the answer. A
+// different gesture that went ends the wait.
+inline void ForceStep(Force* f, bool went, bool took, double now) {
+  if (!ForceWaiting(*f)) return;
+  if (went) {
+    f->state = took ? kForceTaken : kForceLate;
+  } else {
+    f->state = now >= f->until ? kForceLate : kForceWaits;
   }
 }
 

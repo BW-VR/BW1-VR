@@ -421,6 +421,9 @@ int GestureSheetValue();
 void GestureSheetChange(const char* by);
 int GestureSheetFightValue();
 void GestureSheetFightChange(const char* by);
+// The shape of a draw that the game did not match (gesture_air.cpp).
+int GestureAssistValue();
+void GestureAssistChange(const char* by);
 // A hand in front of the page of the book and of the ring (hand_cut.cpp).
 int HandCutValue();
 void HandCutChange(const char* by);
@@ -1043,6 +1046,8 @@ const Switch kSwitches[] = {
     {kGroupMiracles, L"Fight book", L"What the spell book has in a fight",
      "spell_book_fight", SpellBookFightValue, SpellBookFightChange,
      L"miracles|moves"},
+    {kGroupMiracles, L"Gesture assist", L"A gesture is known by its shape",
+     "gesture_assist", GestureAssistValue, GestureAssistChange, L"off|on"},
     {kGroupMiracles, L"Book ring", L"The miracles of the book on a ring",
      "spell_book_ring", SpellBookRingValue, SpellBookRingChange,
      L"rows|ring"},
@@ -1717,6 +1722,9 @@ const wchar_t* const kTips[] = {
     L"Moves: in a fight the spell book has the special move and the miracles "
     L"that your Creature knows, and one press sends a move. Miracles: the "
     L"miracles of your Worship Sites, which a fight does not take.",
+    // Gesture assist
+    L"On: a gesture can start at any point and go both ways, and the shape "
+    L"decides. Off: only the game reads the gesture, corner by corner.",
     // Book ring
     L"Ring: up to 6 miracles on a ring, the first at the upper left, and the "
     L"seals Back and Next in its middle. Rows: rows of 3, the seals below.",

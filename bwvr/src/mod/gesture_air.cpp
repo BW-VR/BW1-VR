@@ -41,12 +41,31 @@
 // reach, and a wave of the hand must not cast a miracle. With the mouse as
 // the owner, the game samples the pointer as it does in the plain game.
 //
+// THE ASSIST (gesture_assist=1). The game matches the corners of the path in
+// their order, most templates have one start, and the errors of the corners
+// add up. So a heart that starts at the dip never matches, and a shape with
+// many corners seldom does. The mod keeps its own path of the draw, with each
+// frame of it. When the button goes up and the game matched nothing since its
+// last match, the mod compares the shape of that path with the templates of
+// the types that the game asks for now (gesture_shape_math.h). A clear answer
+// waits for the game (g_waits): the match of that type says yes, and the game
+// does the rest as with its own match. The ring keeps the path for that time,
+// because the game draws its picture from it. The live match of the game
+// stays as it is, and it comes first.
+//
+// THE TYPE THAT WAITS. In a fight the game can know a gesture and still send
+// nothing, when the line from your Creature to the other one is blocked. It
+// then keeps the ring. So the type waits for up to kForceSeconds (fight_math.h),
+// until the game takes it: a match that went through starts the wait of 0.4 s after a match.
+// A match of the game itself that is blocked at the end of a draw waits in
+// the same way.
+//
 // At the release the mod logs the path and the templates it fits, and clears
-// the ring, so that an old path cannot match later.
+// the ring when no type waits, so that an old path cannot match later.
 //
 // A MOVE WITH NO DRAWING (GestureAirForce). A press on the book of a fight
-// (spell_book_fight=1) gives the game one match of a gesture type. Only the
-// step of the fight (fn_005CFDE0) gets it (fight_math.h, Force).
+// (spell_book_fight=1) lets a type wait in the same way. Only the step of the
+// fight (fn_005CFDE0) gets that type.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -62,12 +81,12 @@
 #include "controllers.h"
 #include "fight_math.h"
 #include "fight_view.h"
+#include "gesture_shape_math.h"
 #include "haptics.h"
 
 extern void ModLog(const char* format, ...);
 
 // controllers.cpp
-uint64_t ControllersFrameCount();
 bool ControllersGestureInput(GestureInput* out);
 bool ControllersOwnPointer();
 void ControllersGesturePulse(float amplitude, float seconds);
@@ -107,12 +126,25 @@ const int kTemplateType = 0x649;
 // A GestureSystemData is a template with a vtable. The mod builds its own for
 // the test at the release, so the game's own stays as it was.
 const uintptr_t kPathVTable = 0x008DF7E0;
-// The GestureSystemResult: the type at +0x00, the template at +0x0A.
+// The corners of a template: five floats each, x, a pad, y, the turn and the
+// direction.
+const int kTemplatePoints = 0x08;
+// The width of a template is for the width of the game's screen. The screen of
+// the templates is 4 wide for 3 high [I: the star is then as wide as a star].
+const float kTemplateWide = 4.0f / 3.0f;
+// The GestureSystemResult, as fn_0057A050 fills it: the type at +0x00, 1 for
+// a path that runs backward at +0x04, the first and the last corner of the
+// match at +0x08 and +0x09, and the template at +0x0A.
+const int kResultBackward = 0x04;
+const int kResultFirst = 0x08;
+const int kResultLast = 0x09;
 const int kResultTemplate = 0x0A;
 
 // GInterface: no samples while this timer (seconds) is above 0.
 const int kFaceCooldown = 0x378;
 const int kFaceHand = 0x3A0;      // the CHand
+const int kFaceStatus = 0x39C;    // the GInterfaceStatus
+const int kStatusHolds = 0x90;    // a byte: the Hand holds an object
 const int kHandPosition = 0x78;   // its world position
 
 // fn_005CEAD0, thiscall on GInterface (const int32_t* pixel), ret 4: one
@@ -205,6 +237,44 @@ uint32_t g_tested = 0;         // gesture types the game asked for
 int g_game_matches = 0;
 int g_after = 0;               // frames after the end that still log matches
 
+// THE ASSIST. The path of the draw since its start or since the last match of
+// the game: the pixel of each frame. The first g_shape_waited points came in
+// the wait of 0.4 s after that match. A path that is full keeps every second
+// point.
+const int kMaxShape = 4096;
+float g_shape[kMaxShape][2];
+int g_shape_count = 0;
+int g_shape_waited = 0;
+bool g_by_button = false;      // the draw button draws, not a cast
+int g_went = 0;                // matches of this draw that went through
+// The types that the game asked for in its last pass with no match, and the
+// frame of that pass.
+uint32_t g_asked = 0;
+uint64_t g_asked_frame = 0;
+uint32_t g_pass_asked = 0;     // in the pass of now
+int g_pass_type = 0;           // the type that matched in this pass, or 0
+int g_pass_template = 0;
+int g_blocked_type = 0;        // matched in the last pass, and nothing went
+int g_blocked_template = 0;
+gesture_shape_math::Library g_library;
+bool g_library_made = false;
+
+// THE TYPE THAT WAITS FOR THE GAME. One place for the assist, for a match of
+// the game that was blocked, and for GestureAirForce. fight_math::Force has
+// the time and the state.
+struct Waits {
+  fight_math::Force force;
+  int source;        // the template
+  bool drawn;        // from a draw: only while the Hand is empty
+  const char* why;
+};
+Waits g_waits = {{}, 0, false, ""};
+
+bool Waiting() { return fight_math::ForceWaiting(g_waits.force); }
+double Seconds() { return GetTickCount64() * 0.001; }
+
+uint8_t* g_in_pass = nullptr;  // the interface, while the game matches
+
 // The report window.
 uint64_t g_strokes = 0;
 uint64_t g_samples = 0;
@@ -292,6 +362,116 @@ bool CameraMoving() {
   return *reinterpret_cast<const int32_t*>(camera + kCameraMoving) != 0;
 }
 
+bool HandHolds(const uint8_t* face) {
+  const uint8_t* status = Pointer(const_cast<uint8_t*>(face), kFaceStatus);
+  return status == nullptr || IsBadReadPtr(status + kStatusHolds, 1) ||
+         status[kStatusHolds] != 0;
+}
+
+float Cooldown(const uint8_t* face) {
+  return *reinterpret_cast<const float*>(face + kFaceCooldown);
+}
+
+// gesture_assist: 1 a draw that the game did not match is read by its shape.
+// 0: only the match of the game.
+bool g_assist = true;
+bool g_assist_read = false;
+
+void ReadAssist() {
+  if (g_assist_read) return;
+  g_assist_read = true;
+  char path[MAX_PATH];
+  const DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+  char* slash =
+      length > 0 && length < MAX_PATH ? strrchr(path, '\\') : nullptr;
+  if (slash != nullptr && strlen(path) + 9 < MAX_PATH) {
+    slash[1] = 0;
+    strcat_s(path, "bwvr.ini");
+    g_assist = GetPrivateProfileIntA("bwvr", "gesture_assist", 1, path) != 0;
+  }
+  ModLog("gesture      : gesture_assist=%d: %s", g_assist ? 1 : 0,
+         g_assist ? "a draw that the game did not match is read by its shape, "
+                    "from any start point and in both directions"
+                  : "only the match of the game reads a draw");
+}
+
+// The templates that the game loaded, or null.
+uint8_t* Templates(uint8_t** list_out, int* count_out) {
+  uint8_t* list = Pointer(Game(), kGameGestureList);
+  if (list == nullptr || IsBadReadPtr(list, kListCount + 4)) return nullptr;
+  const int count = *reinterpret_cast<const int32_t*>(list + kListCount);
+  uint8_t* templates = Pointer(list, kListTemplates);
+  if (templates == nullptr || count <= 0 || count > 1000 ||
+      IsBadReadPtr(templates, count * kTemplateSize)) {
+    return nullptr;
+  }
+  *list_out = list;
+  *count_out = count;
+  return templates;
+}
+
+// The shapes of the templates, one time.
+bool MakeLibrary() {
+  if (g_library_made) return true;
+  uint8_t* list = nullptr;
+  int count = 0;
+  const uint8_t* templates = Templates(&list, &count);
+  if (templates == nullptr) return false;
+  g_library.count = 0;
+  for (int i = 0; i < count; ++i) {
+    const uint8_t* t = templates + i * kTemplateSize;
+    const int corners = t[kTemplateCorners];
+    if (corners > gesture_shape_math::kMostCorners) continue;
+    gesture_shape_math::AddTemplate(
+        &g_library, reinterpret_cast<const float*>(t + kTemplatePoints),
+        corners, 5, 2, kTemplateWide, t[kTemplateType], i);
+  }
+  g_library_made = g_library.count > 0;
+  ModLog("gesture      : %d shapes from the %d templates of the game",
+         g_library.count, count);
+  return g_library_made;
+}
+
+// The first template of a type, or 0.
+int TemplateOf(int type) {
+  uint8_t* list = nullptr;
+  int count = 0;
+  const uint8_t* templates = Templates(&list, &count);
+  for (int i = 0; templates != nullptr && i < count; ++i) {
+    if (templates[i * kTemplateSize + kTemplateType] == type) return i;
+  }
+  return 0;
+}
+
+void KeepShape(float x, float y, bool waited) {
+  if (g_shape_count > 0 && g_shape[g_shape_count - 1][0] == x &&
+      g_shape[g_shape_count - 1][1] == y) {
+    return;
+  }
+  if (g_shape_count == kMaxShape) {
+    for (int i = 0; i < kMaxShape / 2; ++i) {
+      g_shape[i][0] = g_shape[i * 2 + 1][0];
+      g_shape[i][1] = g_shape[i * 2 + 1][1];
+    }
+    g_shape_count = kMaxShape / 2;
+    g_shape_waited /= 2;
+  }
+  g_shape[g_shape_count][0] = x;
+  g_shape[g_shape_count][1] = y;
+  ++g_shape_count;
+  if (waited && g_shape_waited == g_shape_count - 1) ++g_shape_waited;
+}
+
+void DropShape() { g_shape_count = g_shape_waited = 0; }
+
+// A type waits for the game to ask for it.
+void Wait(int type, int source, bool drawn, const char* why) {
+  fight_math::ForceStart(&g_waits.force, type, Seconds());
+  g_waits.source = source;
+  g_waits.drawn = drawn;
+  g_waits.why = why;
+}
+
 // Drop the game's own samples of the pointer while the controller owns it.
 // The mod's samples pass.
 void __fastcall h_Sampler(void* face, void* unused, const int32_t* pixel) {
@@ -319,14 +499,10 @@ struct Fit {
 bool Test(uint8_t* ring, Fit* fit) {
   memset(fit, 0, sizeof(*fit));
   fit->best = -1;
-  uint8_t* list = Pointer(Game(), kGameGestureList);
-  if (list == nullptr || IsBadReadPtr(list, kListCount + 4)) return false;
-  const int count = *reinterpret_cast<const int32_t*>(list + kListCount);
-  uint8_t* templates = Pointer(list, kListTemplates);
-  if (templates == nullptr || count <= 0 || count > 1000 ||
-      IsBadReadPtr(templates, count * kTemplateSize)) {
-    return false;
-  }
+  uint8_t* list = nullptr;
+  int count = 0;
+  const uint8_t* templates = Templates(&list, &count);
+  if (templates == nullptr) return false;
   static uint32_t path_words[(kTemplateSize + 3) / 4];
   uint8_t* path = reinterpret_cast<uint8_t*>(path_words);
   memset(path, 0, kTemplateSize);
@@ -466,6 +642,7 @@ void Feed(uint8_t* face, uint8_t* ring, const GestureInput& in) {
   if (!(fabsf(x) < 100000.0f && fabsf(y) < 100000.0f)) return;
   const float px = floorf(x + 0.5f);
   const float py = floorf(y + 0.5f);
+  if (g_by_button) KeepShape(px, py, Cooldown(face) > 0.0f);
   if (!g_have_last) {
     g_pending_count = 0;
     Add(face, ring, px, py, land);
@@ -538,6 +715,11 @@ void Begin(uint8_t* face, uint8_t* ring, const GestureInput& in) {
   g_aim = in.aim;
   g_aim_planned = false;
   g_aim_no_land = 0;
+  g_by_button = in.button_down && !in.aim;
+  DropShape();
+  g_blocked_type = 0;
+  g_went = 0;
+  if (g_waits.drawn) g_waits.force.state = fight_math::kForceNone;
   ++g_strokes;
   // A new path: nothing before the press takes part in it.
   ClearRing(ring);
@@ -565,7 +747,71 @@ void Begin(uint8_t* face, uint8_t* ring, const GestureInput& in) {
   Feed(face, ring, in);
 }
 
-void End(uint8_t* ring, const GestureInput& in) {
+// THE ASSIST AT THE RELEASE. True when a type waits for the game now.
+bool AssistAtEnd(const uint8_t* face, const GestureInput& in) {
+  using namespace gesture_shape_math;
+  ReadAssist();
+  // Only a draw that ends with the release of the draw button. A window, a
+  // teleport or a grip that ends a draw asks for no miracle.
+  if (!g_by_button || in.button_down || face == nullptr) return false;
+  if (HandHolds(face)) return false;
+  // A press on the book comes first.
+  if (Waiting() && !g_waits.drawn) return false;
+  if (g_assist && g_blocked_type != 0) {
+    Wait(g_blocked_type, g_blocked_template, true,
+         "the game knew it and sent nothing");
+    if (LogRoom()) {
+      ModLog("gesture      : the game knew the %s at the end of the draw and "
+             "sent nothing, so it waits for the game for %.1f s",
+             TypeName(g_blocked_type), fight_math::kForceSeconds);
+    }
+    return true;
+  }
+  if (!MakeLibrary()) return false;
+  const float third = in.render_height / 3.0f;
+  const uint32_t asked = g_frame - g_asked_frame <= 20 ? g_asked : 0;
+  const bool after = g_went > 0;
+  const Reading read = Read(g_library, g_shape, g_shape_count, g_shape_waited,
+                            asked, after, third);
+  if (!read.real) return false;
+  const Choice& c = read.choice;
+  if (LogRoom()) {
+    char list[256];
+    TypeList(asked, list, sizeof(list));
+    ModLog("gesture      : the shape of the draw%s: the game asks for: %s. "
+           "The best is %s (%.3f, the limit is %.3f), then %s (%.3f). The "
+           "answer is %s%s", after ? " after the last match" : "", list,
+           TypeName(c.type), c.score,
+           MostScore(c.type) * (after ? kAfterMatchScore : 1.0f),
+           TypeName(c.second), c.second_score,
+           read.type != 0 ? TypeName(read.type) : "none",
+           g_assist ? "" : ", but gesture_assist=0");
+    int square[kLogPoints][2];
+    if (OnSquare(g_shape, g_shape_count, square)) {
+      char path[512];
+      size_t used = 0;
+      path[0] = 0;
+      for (int i = 0; i < kLogPoints; ++i) {
+        const int n = _snprintf_s(path + used, sizeof(path) - used, _TRUNCATE,
+                                  "%s%d,%d", i > 0 ? " " : "", square[i][0],
+                                  square[i][1]);
+        if (n < 0) break;
+        used += static_cast<size_t>(n);
+      }
+      ModLog("gesture      : its path on a square of 100 (x,y): %s", path);
+    }
+  }
+  if (!g_assist) return false;
+  if (read.type != 0) {
+    Wait(read.type, c.source, true, "the shape of the draw");
+    return true;
+  }
+  // The game asked for a gesture, and a real draw gave none.
+  if (asked != 0 && !after) HapticsPulse(haptics_math::kRefused);
+  return false;
+}
+
+void End(uint8_t* face, uint8_t* ring, const GestureInput& in) {
   g_active = false;
   g_after = 30;
   Fit fit;
@@ -613,8 +859,9 @@ void End(uint8_t* ring, const GestureInput& in) {
              fit.fits, fit.templates, fits, fit.best, TypeName(fit.best_type));
     }
   }
-  // An old path must not match later, when a miracle becomes possible.
-  ClearRing(ring);
+  // An old path must not match later, when a miracle becomes possible. A type
+  // that waits for the game keeps the ring until AfterPass ends the wait.
+  if (!AssistAtEnd(face, in)) ClearRing(ring);
   g_expected = 0;
 }
 
@@ -642,86 +889,123 @@ void Step(uint8_t* face) {
   if (!g_active && held) {
     Begin(face, ring, in);
   } else if (g_active && !held) {
-    End(ring, in);
+    End(face, ring, in);
   } else if (g_active) {
     Feed(face, ring, in);
   }
 }
 
-// The match that a press on the book of a fight asks for.
-fight_math::Force g_force = {};
-const char* g_force_why = "";
+// After the pass of the game: did a match go through?
+void AfterPass(uint8_t* face, float cooldown_before) {
+  // Only a match that went through starts the wait after a match.
+  const bool went = Cooldown(face) > cooldown_before;
+  if (g_pass_type == 0 && !went && g_pass_asked != 0) {
+    g_asked = g_pass_asked;
+    g_asked_frame = g_frame;
+  }
+  if (went) {
+    g_asked = 0;
+    ++g_went;
+    DropShape();
+  }
+  g_blocked_type = went ? 0 : g_pass_type;
+  g_blocked_template = g_pass_template;
+  if (!Waiting()) return;
+  const int type = g_waits.force.type;
+  fight_math::ForceStep(&g_waits.force, went, went && g_pass_type == type,
+                        Seconds());
+  if (Waiting()) return;
+  if (LogRoom()) {
+    ModLog("gesture      : %s %s (%s) at frame %llu",
+           g_waits.force.state == fight_math::kForceTaken
+               ? "the game took the"
+               : "the game did not take the",
+           TypeName(type), g_waits.why, g_frame);
+  }
+  if (went) return;
+  // The spell book has its own pulse and its own words for a move that the
+  // game did not take.
+  if (g_waits.drawn) HapticsPulse(haptics_math::kRefused);
+  uint8_t* ring = Ring();
+  if (!g_active && ring != nullptr) ClearRing(ring);
+}
+
+void __fastcall h_PowerUpSystem(void* face, void* unused) {
+  uint8_t* at = static_cast<uint8_t*>(face);
+  Step(at);
+  const bool mine = at != nullptr && at == Interface();
+  const float before = mine ? Cooldown(at) : 0.0f;
+  g_pass_asked = 0;
+  g_pass_type = 0;
+  g_in_pass = mine ? at : nullptr;
+  o_PowerUpSystem(face, unused);
+  g_in_pass = nullptr;
+  if (mine) AfterPass(at, before);
+}
+
 // fn_005CF220 calls the match, and fn_005CFDE0 calls fn_005CF220 at two
 // places: for the special move and for a miracle. The return addresses.
 const uintptr_t kMatchReturn = 0x005CF25A;
 const uintptr_t kFightSpecialReturn = 0x005CFE7E;
 const uintptr_t kFightMiracleReturn = 0x005CFED5;
 
-double Seconds() { return GetTickCount64() * 0.001; }
-
-void __fastcall h_PowerUpSystem(void* face, void* unused) {
-  Step(static_cast<uint8_t*>(face));
-  o_PowerUpSystem(face, unused);
-  if (g_force.state == fight_math::kForceNone || face != Interface()) return;
-  fight_math::ForceStep(
-      &g_force,
-      *reinterpret_cast<const float*>(static_cast<const uint8_t*>(face) +
-                                      kFaceCooldown) > 0.0f,
-      Seconds());
-}
-
-// The result of a match, as the game fills it (fn_0057A050): the type, and
-// the first template of that type.
-void FillResult(const uint8_t* list, int type, uint8_t* result) {
-  const uint8_t* templates =
-      *reinterpret_cast<const uint8_t* const*>(list + kListTemplates);
-  const int count = *reinterpret_cast<const int32_t*>(list + kListCount);
-  int index = 0;
-  while (index < count &&
-         templates[index * kTemplateSize + kTemplateType] != type) {
-    ++index;
+// The match of the type that waits, with the result as the game fills it.
+// stack is the place of the return address of the match: the 3 arguments come
+// after it, and then the return address of fn_005CF220.
+bool GiveWaiting(const uintptr_t* stack, uint32_t type, const uint8_t* path,
+                 uint8_t* result) {
+  if (g_in_pass == nullptr || !Waiting() || result == nullptr ||
+      (g_waits.drawn && HandHolds(g_in_pass))) {
+    return false;
   }
+  const bool fight =
+      stack[0] == kMatchReturn && (stack[4] == kFightSpecialReturn ||
+                                   stack[4] == kFightMiracleReturn);
+  // A draw is for each reader of a gesture, and a press on the book only for
+  // the step of the fight.
+  if (!fight_math::ForceAsked(g_waits.force, static_cast<int>(type),
+                              fight || g_waits.drawn, Seconds())) {
+    return false;
+  }
+  // In a fight the line to the other Creature must be free (fight_math.h).
+  bool full = false;
+  const bool line = !fight || !FightViewOwnFight(&full) || FightViewLineFree();
+  if (!fight_math::ForceGive(&g_waits.force, line)) return false;
+  const int corners = path != nullptr ? path[kTemplateCorners] : 0;
   result[0] = static_cast<uint8_t>(type);
-  *reinterpret_cast<int32_t*>(result + 4) = 0;
-  result[8] = 0;
-  result[9] = 0;
-  result[kResultTemplate] = static_cast<uint8_t>(index < count ? index : 0);
-}
-
-// stack is the place of the return address of the match: the 3 arguments
-// come after it, and then the return address of fn_005CF220.
-bool ForceMatch(const uintptr_t* stack, const void* list, uint32_t type,
-                uint8_t* result) {
-  if (g_force.state != fight_math::kForceWaits || result == nullptr ||
-      stack[0] != kMatchReturn) {
-    return false;
+  *reinterpret_cast<int32_t*>(result + kResultBackward) = 0;
+  result[kResultFirst] = 0;
+  result[kResultLast] = static_cast<uint8_t>(corners > 0 ? corners - 1 : 0);
+  result[kResultTemplate] = static_cast<uint8_t>(g_waits.source);
+  if (LogRoom()) {
+    ModLog("gesture      : the game gets the match of the %s (%s), frame %llu",
+           TypeName(static_cast<int>(type)), g_waits.why, g_frame);
   }
-  const bool fight = stack[4] == kFightSpecialReturn ||
-                     stack[4] == kFightMiracleReturn;
-  if (!fight_math::ForceAsked(g_force, static_cast<int>(type), fight,
-                              Seconds()) ||
-      !fight_math::ForceGive(&g_force, FightViewLineFree())) {
-    return false;
-  }
-  FillResult(static_cast<const uint8_t*>(list), static_cast<int>(type),
-             result);
-  ModLog("gesture      : the game gets the match of a %s with no drawing, for "
-         "%s, frame %llu", TypeName(static_cast<int>(type)), g_force_why,
-         ControllersFrameCount());
   return true;
 }
 
-// Every match the game asks for. Logs the ones of a draw.
+// Every match the game asks for. Answers for the type that waits, and logs
+// the matches of a draw.
 int __fastcall h_MatchType(void* list, void* unused, uint32_t type,
                            void* path, uint8_t* result) {
-  if (ForceMatch(static_cast<const uintptr_t*>(_AddressOfReturnAddress()),
-                 list, type, result)) {
-    return 1;
+  int matched = o_MatchType(list, unused, type, path, result);
+  const bool own = matched != 0;
+  if (!own &&
+      GiveWaiting(static_cast<const uintptr_t*>(_AddressOfReturnAddress()),
+                  type, static_cast<const uint8_t*>(path), result)) {
+    matched = 1;
   }
-  const int matched = o_MatchType(list, unused, type, path, result);
+  if (g_in_pass != nullptr) {
+    if (type < 32) g_pass_asked |= 1u << type;
+    if (matched != 0) {
+      g_pass_type = static_cast<int>(type);
+      g_pass_template = result != nullptr ? result[kResultTemplate] : 0;
+    }
+  }
   if (!g_active && g_after <= 0) return matched;
   if (type < 32) g_tested |= 1u << type;
-  if (matched != 0) {
+  // A match that is blocked comes again on each frame: one line for it.
+  if (own && g_blocked_type != static_cast<int>(type)) {
     ++g_game_matches;
     ++g_matches;
     if (LogRoom()) {
@@ -745,6 +1029,40 @@ bool Hook(uintptr_t address, void* replacement, void** original,
 
 }  // namespace
 
+// A move that the player chose in the spell book: the game gets a match of the
+// type when the step of the fight asks for it, for up to kForceSeconds
+// (fight_math.h), and does the rest its own way. `why` is for the log and must
+// stay valid. With no draw in the ring the game draws no picture. type 0 stops
+// a type that waits. False when the hook of the match is not there.
+bool GestureAirForce(int type, const char* why) {
+  if (!GestureAirCanForce() || type < 0 || type >= kTypeCount) return false;
+  Wait(type, type > 0 ? TemplateOf(type) : 0, false, why);
+  uint8_t* ring = Ring();
+  if (!g_active && ring != nullptr) ClearRing(ring);
+  if (type > 0 && LogRoom()) {
+    ModLog("gesture      : the %s waits for the game (%s), frame %llu",
+           TypeName(type), why, g_frame);
+  }
+  return true;
+}
+
+bool GestureAirCanForce() { return g_installed && o_MatchType != nullptr; }
+
+const fight_math::Force& GestureAirForceNow() { return g_waits.force; }
+
+// The switch "Gesture assist" of the debug page.
+int GestureAssistValue() {
+  ReadAssist();
+  return g_assist ? 1 : 0;
+}
+
+void GestureAssistChange(const char* by) {
+  ReadAssist();
+  g_assist = !g_assist;
+  ControllersGesturePulse(0.5f, g_assist ? 0.24f : 0.08f);
+  ModLog("gesture      : %s: gesture_assist=%d", by, g_assist ? 1 : 0);
+}
+
 // Only with the controllers on, so with them off the game runs exactly as
 // before.
 void GestureAirInstall() {
@@ -766,20 +1084,6 @@ void GestureAirInstall() {
   Hook(kMatchType, reinterpret_cast<void*>(&h_MatchType),
        reinterpret_cast<void**>(&o_MatchType), "the gesture match fn_00579F10");
 }
-
-// The game gets one match of the gesture `type` in the step of a fight, with
-// no drawing, within fight_math::kForceSeconds. type 0 stops a match that waits.
-// False when the hook of the match is not there.
-bool GestureAirForce(int type, const char* why) {
-  if (!GestureAirCanForce()) return false;
-  g_force_why = why;
-  fight_math::ForceStart(&g_force, type, Seconds());
-  return true;
-}
-
-bool GestureAirCanForce() { return g_installed && o_MatchType != nullptr; }
-
-const fight_math::Force& GestureAirForceNow() { return g_force; }
 
 // Once a report window.
 void GestureAirReport() {

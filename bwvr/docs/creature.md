@@ -2142,6 +2142,22 @@ rules read the fight mode.
 | The sheet | `gesture sheet: the gestures of the fight:` | No such line |
 | The end | `comfort      : the fight is over`, and no `the view goes` after it | |
 
+`creature_recipe.ps1 -Kind fightbook` has the same start, and then the player
+uses the spell book in the fight (`miracles.md`, "The book of a fight"):
+
+```
+creature_recipe.ps1 -Name x41 -Dll <dll> -Kind fightbook
+creature_recipe.ps1 -Name x42 -Dll <dll> -Kind fightbook -Set "spell_book_fight=0"
+```
+
+| Part, frames from `-FightAt` | `spell_book_fight=1` | `spell_book_fight=0` |
+| --- | --- | --- |
+| The book (20) | `the book opens over the left hand` with `N moves of the fight: Special move, ...`, and pictures `bwvr-book-NNNNN.bmp` | The miracles of the Worship Sites, or none |
+| The grip on the special move (85) | `fight: a press of the right button (the grip) on Special move`, `the game gets the match`, `fight: the game took Special move`, `the queue got a move` | No line `the game took` |
+| The trigger on a miracle (265) | The same lines with `left button (the trigger)` and the name of the miracle. No line `a press of the left button in the fight` | The trigger goes to the game: `a press of the left button in the fight` |
+| The trigger beside the page (452) | `makes an attack`, and the book stays open until 500 | The same |
+| Both buttons on a miracle (604) | One `the game took` line, and no line `a press of the ... button in the fight` | The trigger goes to the game |
+
 ### 6.7 The player moves in a fight (`fight_move`)
 
 **The camera of a fight [V].** `StartFight` flies the camera to the fight.
@@ -2288,6 +2304,11 @@ keep the path:
 - The open hand at the body of your Creature holds no button in a fight.
 - A short press of B with the hand still opens the spell book. A draw moves
   the hand more than 5 cm, so its end is no tap.
+
+With no drawing, the spell book sends these moves (`spell_book_fight=1`,
+`miracles.md`, "The book of a fight"): a tap of B opens it, and one press of
+the grip or of the trigger on a move gives the game the match of its
+gesture.
 
 The sheet over the palm shows these gestures while the fight mode is on
 (`gesture_sheet_fight=1`, `miracles.md`, "The sheet of the gestures").

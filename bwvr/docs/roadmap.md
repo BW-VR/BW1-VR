@@ -856,6 +856,12 @@ game as it is.
       reach, the press at the Hand (`fight_grip`) and the marks at their depth
       (`fight_mark_depth`). `creature_recipe.ps1 -Kind fight` has a fight and
       needs a step for each.
+    - The spell book in a fight (`spell_book_fight`, `miracles.md`, "The book
+      of a fight"): a press on the special move and on a miracle gives the
+      move, and no press on the page reaches the game. `creature_recipe.ps1
+      -Kind fightbook`, with 1 and with 0 (`creature.md`, section 6.6). A
+      full queue of moves, a line that is not free, and a fight that ends
+      with the book open need a step.
   - The village:
     - The fish of a fish farm: the halo, the grip in the fish and the far
       grab (B36). Needs a recipe.

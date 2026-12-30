@@ -33,6 +33,8 @@
 #   creature_recipe.ps1 -Name x31 -Dll <dll> -Kind fight -Set "fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
 #   creature_recipe.ps1 -Name x32 -Dll <dll> -Kind fight -Set "fight_test_script=1"
 #   creature_recipe.ps1 -Name x33 -Dll <dll> -Kind fight -Set "fight_test_script=1;fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
+#   creature_recipe.ps1 -Name x41 -Dll <dll> -Kind fightbook
+#   creature_recipe.ps1 -Name x42 -Dll <dll> -Kind fightbook -Set "spell_book_fight=0"
 #
 #   creature_recipe.ps1 -Name x9 -Dll <dll> -Kind leash -NewGame
 #
@@ -280,6 +282,23 @@
 #   before the last steps: read the line "your Creature is in no fight now".
 #   What each line proves is in bwvr/docs/creature.md, section 6.6.
 #
+# -Kind fightbook:
+#   The start of the kind "fightstart", and then the spell book in the fight
+#   (bwvr/docs/miracles.md, "The book of a fight"). The frames count from
+#   -FightAt, as for the kind "fight".
+#     20    a tap of B opens the book
+#     70    the hand on the special move, and the grip
+#     220   a tap of B, the hand on the first miracle, and the trigger
+#     400   a tap of B. The hand leaves the page and aims at the other
+#           Creature, and the trigger is an attack with the book open
+#     500   a tap of B closes the book
+#     560   a tap of B, the hand on the first miracle, and the grip and the
+#           trigger 2 frames apart: one move, and no attack
+#   The mod saves the first pictures of the book in the folder of the log
+#   (spell_book_test_save). With -Set "spell_book_fight=0" the book has the
+#   miracles of the Worship Sites, and no press on it makes a move from the
+#   book.
+#
 # What to read in bwvr.log of the run (the folder desk-<Name>):
 #   hand creature: the body of the Creature ...     the body bone before a press
 #   hand pick    : the target is ... (Creature)     the choice at the capsule
@@ -517,6 +536,17 @@ if ($Kind -eq 'stay') {
              "point@$($f + 1080)+1 look@$($f + 1082)+180 " +
              "aimfoe@$($f + 1100)+1 grip@$($f + 1112)+12 shot@$($f + 1160)+1 " +
              "aimfoe@$($f + 1190)+1 trigger@$($f + 1202)+12 shot@$($f + 1240)+1"
+} elseif ($Kind -eq 'fightbook') {
+    $new = 120
+    $watch = 0
+    $f = $FightAt
+    $keys = "fight_test=900;spell_book_test_items=0 1 1;spell_book_test_save=4;$keys"
+    # No picture comes in a press, as for the kind "fight".
+    $steps = "stick_up@800+10 stick_up@830+10 look@860+$($f) point@870+1 shot@960+1 " +
+             "b@$($f + 20)+6 shot@$($f + 50)+1 book@$($f + 70)+1 grip@$($f + 85)+12 shot@$($f + 140)+1 " +
+             "b@$($f + 220)+6 book@$($f + 250)+1 trigger@$($f + 265)+12 shot@$($f + 330)+1 " +
+             "b@$($f + 400)+6 point@$($f + 430)+1 aimfoe@$($f + 440)+1 trigger@$($f + 452)+12 b@$($f + 500)+6 " +
+             "b@$($f + 560)+6 book@$($f + 590)+1 grip@$($f + 604)+12 trigger@$($f + 606)+12 shot@$($f + 700)+1"
 } elseif ($Kind -eq 'shake') {
     # Each pull starts 1 frame after the one before it ends. A picture can
     # take 250 ms, and a gap of 0.1 s in the samples ends the row of strokes,
@@ -587,7 +617,8 @@ if ($Kind -like 'fight*') {
                '^god view     : (the view goes|turned |zoomed |the walk with the stick (starts|stopped))|' +
                '^grab         : (an anchor|released)|^teleport     : A is |' +
                '^controllers  : (the fake hand (aims|has no|traces|will trace)|the \w+ button |the stick of the other hand)|' +
-               '^gesture sheet: the gestures|^gesture      : (the draw (starts|ends)|the game asked|the path)|' +
+               '^gesture sheet: the gestures|^gesture      : (the draw (starts|ends)|the game (asked|gets)|the path)|' +
+               '^spell book   : (spell_book_fight|a tap of B|the book (opens|closes|does not)|the pointing hand|fight: |test: )|' +
                '^creature cmd : the trigger'
     $most = 250
 }

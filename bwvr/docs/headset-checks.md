@@ -147,9 +147,12 @@ want.
     aim at a height, the gold mark is hard to see, or a special move that
     looks right does nothing. Turn the palm up in the fight. Wrong: a
     gesture on the sheet that does nothing in the fight, or a sheet that is
-    hard to read. The fight with the ogre of Land 4 is the best test. When
-    the ogre starts it far from you, the view goes to the fight in one cut.
-    Wrong: you do not know where you are after the cut.
+    hard to read. Tap B in the fight, put the hand on a move of the book and
+    close the grip or press the trigger. Wrong: the move does not come, an
+    attack or a block comes with it, the book is in the way of the fight, or
+    a word on the card is not clear. The fight with the ogre of Land 4 is the
+    best test. When the ogre starts it far from you, the view goes to the
+    fight in one cut. Wrong: you do not know where you are after the cut.
 
 ### Miracles
 

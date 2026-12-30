@@ -2114,7 +2114,8 @@ one more attack with each button from farther away. The frames count from
 `-FightAt` (1800), which must be after the start of the fight. With
 `fake_controller_gestures=fight` the draws trace the first template of each
 gesture of this fight: the special move, then a miracle that the Creature
-knows.
+knows. Section 6.10 has the runs that draw a heart from a different start
+point.
 
 ```
 creature_recipe.ps1 -Name x30 -Dll <dll> -Kind fight
@@ -2305,6 +2306,13 @@ keep the path:
 - A short press of B with the hand still opens the spell book. A draw moves
   the hand more than 5 cm, so its end is no tap.
 
+With `gesture_assist=1` a draw that the game did not match is read by its
+shape at the release of B (`miracles.md`, "The shape of a draw"). So the heart
+of Heal can start at any point and go both ways. The game tests the line from
+your Creature to the other one (`0x00865020`, at `0x005CFF98`) before it
+sends a miracle, and a blocked line sends nothing. The gesture then waits for
+up to 1 s for a free line.
+
 With no drawing, the spell book sends these moves (`spell_book_fight=1`,
 `miracles.md`, "The book of a fight"): a tap of B opens it, and one press of
 the grip or of the trigger on a move gives the game the match of its
@@ -2320,6 +2328,28 @@ gesture sheet: the gestures of the fight: special move (gesture N), ...
 gesture      : the game asked for: R shape, S shape. It matched 1 time. It cleared the ring 0 times during the draw (0 with the camera moving).
 fight view   : the queue got a move outside of a press on a Creature (a gesture, a move to the land, or the Creature by itself). It has 1 moves, frame F
 ```
+
+**The runs of a heart.** `creature_recipe.ps1 -Kind fight` draws two gestures.
+With these keys they are the special move (template 19) and the heart
+(template 68), which starts at the dip and comes back to it:
+
+```
+creature_recipe.ps1 -Name x43 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45"
+creature_recipe.ps1 -Name x44 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45;gesture_assist=0"
+creature_recipe.ps1 -Name x45 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45;fake_controller_gesture_back=0 1"
+```
+
+The Creature of the test save must know Heal: the line `gesture sheet: the
+gestures of the fight` names it. For the second draw, the lines are:
+
+| Key | Lines |
+| --- | --- |
+| `gesture_assist=1` | `the game asked for: ... heart. It matched 0 times`, then `The answer is heart`, then `the game took the heart (the shape of the draw)`, then `the queue got a move outside of a press` |
+| `gesture_assist=0` | `It matched 0 times`, then `The answer is heart, but gesture_assist=0`, and no `the game took` |
+
+When the line between the Creatures is blocked for the full second, the line
+is `the game did not take the heart`. The run then proves the answer and not
+the cast.
 
 ## 7. Tests
 

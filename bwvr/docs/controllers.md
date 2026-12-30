@@ -847,6 +847,8 @@ The scripts in `bwvr/tools/desk/` use these keys and words.
 | `fake_controller_trace_aim_down_cm` | 60 | That plane is this many cm under the middle of the trace |
 | `fake_controller_trace_aim_pct` | 300 | The template on that plane has this percent of the size of the trace |
 | `fake_controller_gesture_cm` | 30 | The side of the square for `trace`, in front of the head, 5 to 200 |
+| `fake_controller_gesture_start` | empty | Where each trace starts: a percent of the closed path of the template (1 to 99), and the trace goes round to the same point. 0: the template as it is. One number for each trace, separated by spaces, and the last one counts for the rest. A test key |
+| `fake_controller_gesture_back` | empty | 1: the trace goes backward. One number for each trace, as for the start. A test key |
 | `fake_controller_play_frame` | 0 | See 4.3. A test key |
 | `fake_controller_play_after` | 1000 | See 4.3. A test key |
 | `fake_controller_temple_frame` | 0 | See 4.3. The steps from frame N on wait for the ray of the Temple. A test key |

@@ -263,7 +263,8 @@ code is in `gesture_air.cpp`, with the pure math in `gesture_shape_math.h`.
 - **A match that sends nothing.** In a fight `fn_005CFDE0` can match a
   gesture and send nothing, because the line from your Creature to the other
   one is blocked. It then does not clear the ring. So the type waits for up
-  to 1 s, and the match says yes on each pass. The wait ends when the
+  to 1 s (`fight_math::Force`), and in a fight the match says yes only while
+  that line is free (`FightViewLineFree`). The wait ends when the
   cooldown `GInterface+0x378` starts: only a match that went through
   (`fn_005CE420`) raises it, so no gesture goes out two times. A match of the
   game itself that sent nothing at the end of a draw waits in the same way.
@@ -303,9 +304,9 @@ object in the Hand, after a draw that did not end with the release of the
 draw button, and for a path that is too short: a box under a fifth or a path
 under half of `gesture_size_cm`. So a tap of B stays a tap.
 
-`GestureAirForce(type, why)` puts a type in the same wait for a gesture that
-the player chose in another way. No picture comes on the land then, because
-the ring holds no path.
+`GestureAirForce(type, why)` puts the gesture of a move of the spell book in
+the same wait (see "The book of a fight"). Only the step of the fight gets it.
+No picture comes on the land then, because the ring holds no path.
 
 ## A miracle in the Hand in the plain game [V]
 
@@ -1389,7 +1390,8 @@ attack or the block, as with no book.
 
 **The move goes the way of the game.** The press gives the game one match of
 the gesture type of the move, with no drawing (`GestureAirForce`,
-`gesture_air.cpp`). The hook of the match (`fn_00579F10`) gives it only to the
+`gesture_air.cpp`). It is the wait that an answer of the assist uses (see "The
+shape of a draw"). The hook of the match (`fn_00579F10`) gives it only to the
 step of the fight (`fn_005CFDE0`), by the return address of its caller, and
 fills the result as the game does. The game then makes its tests, puts the
 move in the queue and sends its own packet: 0x22 for the special move, 0x5A
@@ -1425,7 +1427,8 @@ Lines to read:
 ```
 spell book   : the book opens over the left hand, at ... 6 moves of the fight: Special move, Fireball, ...
 spell book   : fight: a press of the right button (the grip) on Special move (gesture type N). The book asks the game for the move, frame F
-gesture      : the game gets the match of a S shape with no drawing, for a press on the book, frame F
+gesture      : the game gets the match of the S shape (a press on the book), frame F
+gesture      : the game took the S shape (a press on the book) at frame F
 spell book   : fight: the game took Special move, 1 frames after the press, frame F
 fight view   : the queue got a move outside of a press on a Creature (a gesture, a move to the land, or the Creature by itself). It has 1 moves, frame F
 ```
@@ -2429,6 +2432,9 @@ The tag `gesture` has these lines for the shape of a draw:
 - `the game took the ...` or `the game did not take the ...`: the end of the
   wait, with its reason and the frame.
 - `the ... waits for the game (...)`: a call of `GestureAirForce`.
+- `the game gets the match of the ... (...)`: the answer to the question of the
+  game. A second line for one gesture says that the game sent nothing for the
+  first answer.
 
 The tag `gesture panel` has the gesture pictures:
 

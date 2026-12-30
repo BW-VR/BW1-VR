@@ -616,6 +616,75 @@ void AddTracePoint(int trace, float x, float y) {
 // fake_controller_gestures=fight: the templates come from the fight.
 bool TracesFromFight() { return strcmp(g_fake.gestures, "fight") == 0; }
 
+// THE START AND THE WAY OF A TRACE, for tests. Each key has one number for
+// each trace, in the order of the traces, and the last number counts for the
+// rest. fake_controller_gesture_start: the trace starts at this percent of
+// the closed path of the template (1 to 99) and goes round to the same point.
+// 0: the template as it is, open. fake_controller_gesture_back: 1 traces the
+// path backward.
+int TraceNumber(const char* key, int trace) {
+  char path[MAX_PATH], list[128];
+  const DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+  char* slash =
+      length > 0 && length < MAX_PATH ? strrchr(path, '\\') : nullptr;
+  if (slash == nullptr || strlen(path) + 9 >= MAX_PATH) return 0;
+  slash[1] = 0;
+  strcat_s(path, "bwvr.ini");
+  GetPrivateProfileStringA("bwvr", key, "", list, sizeof(list), path);
+  int value = 0;
+  const char* p = list;
+  for (int i = 0; i <= trace; ++i) {
+    char* end = nullptr;
+    const long next = strtol(p, &end, 10);
+    if (end == p) break;
+    value = static_cast<int>(next);
+    p = end;
+  }
+  return value;
+}
+
+// The corners of a template for a trace with another start or the other way.
+// `out` has room for 82 corners. Returns their count.
+int TraceCorners(const float samples[80][5], int corners, int start_pct,
+                 bool back, float out[82][2]) {
+  int n = 0;
+  if (start_pct <= 0 || start_pct >= 100) {
+    for (int i = 0; i < corners; ++i) {
+      const int from = back ? corners - 1 - i : i;
+      out[n][0] = samples[from][0];
+      out[n++][1] = samples[from][2];
+    }
+    return n;
+  }
+  const auto span = [&](int i) {
+    const float* a = samples[i];
+    const float* b = samples[(i + 1) % corners];
+    return sqrtf((b[0] - a[0]) * (b[0] - a[0]) +
+                 (b[2] - a[2]) * (b[2] - a[2]));
+  };
+  float all = 0.0f;
+  for (int i = 0; i < corners; ++i) all += span(i);
+  float left = all * start_pct * 0.01f;
+  int side = 0;
+  while (side < corners - 1 && left > span(side)) left -= span(side++);
+  const float* a = samples[side];
+  const float* b = samples[(side + 1) % corners];
+  const float length = span(side);
+  const float t = length > 0.0f ? left / length : 0.0f;
+  const float x = a[0] + (b[0] - a[0]) * t, y = a[2] + (b[2] - a[2]) * t;
+  out[n][0] = x;
+  out[n++][1] = y;
+  for (int i = 0; i < corners; ++i) {
+    const int from = back ? (side - i + corners) % corners
+                          : (side + 1 + i) % corners;
+    out[n][0] = samples[from][0];
+    out[n++][1] = samples[from][2];
+  }
+  out[n][0] = x;
+  out[n++][1] = y;
+  return n;
+}
+
 void LoadTraces(const char* list) {
   g_trace_count = 0;
   g_traces_used = 0;
@@ -661,12 +730,16 @@ void LoadTraces(const char* list) {
     g_trace_points[trace] = 0;
     g_trace_template[trace] = static_cast<int>(index);
     g_trace_id[trace] = tail[4];
+    const int start = TraceNumber("fake_controller_gesture_start", trace);
+    const bool back = TraceNumber("fake_controller_gesture_back", trace) != 0;
+    float path[82][2];
+    const int count = TraceCorners(samples, corners, start, back, path);
     // The corners, with points between them every 8.5% of the side.
     const float step = 0.085f;
-    for (int i = 0; i < corners; ++i) {
-      const float x = samples[i][0], y = samples[i][2];
+    for (int i = 0; i < count; ++i) {
+      const float x = path[i][0], y = path[i][1];
       if (i > 0) {
-        const float x0 = samples[i - 1][0], y0 = samples[i - 1][2];
+        const float x0 = path[i - 1][0], y0 = path[i - 1][1];
         const float span = sqrtf((x - x0) * (x - x0) + (y - y0) * (y - y0));
         const int parts = static_cast<int>(span / step);
         for (int k = 1; k <= parts; ++k) {
@@ -682,6 +755,11 @@ void LoadTraces(const char* list) {
            "gesture type %d, %d corners, as %d poses on a square of %d cm",
            index, total, g_trace_id[trace], corners, g_trace_points[trace],
            g_fake.gesture_cm);
+    if (start > 0 || back) {
+      ModLog("controllers  : test keys: this trace starts at %d%% of the "
+             "closed path of the template (0: at its start, open) and goes %s",
+             start, back ? "backward" : "forward");
+    }
   }
   fclose(file);
 }

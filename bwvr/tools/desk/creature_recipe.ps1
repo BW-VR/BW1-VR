@@ -35,6 +35,9 @@
 #   creature_recipe.ps1 -Name x33 -Dll <dll> -Kind fight -Set "fight_test_script=1;fight_move=0;fight_near=0;fight_far=0;gesture_sheet_fight=0"
 #   creature_recipe.ps1 -Name x41 -Dll <dll> -Kind fightbook
 #   creature_recipe.ps1 -Name x42 -Dll <dll> -Kind fightbook -Set "spell_book_fight=0"
+#   creature_recipe.ps1 -Name x43 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45"
+#   creature_recipe.ps1 -Name x44 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45;gesture_assist=0"
+#   creature_recipe.ps1 -Name x45 -Dll <dll> -Kind fight -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45;fake_controller_gesture_back=0 1"
 #
 #   creature_recipe.ps1 -Name x9 -Dll <dll> -Kind leash -NewGame
 #
@@ -281,6 +284,11 @@
 #   buttons. The two Creatures have the same strength, so the fight can end
 #   before the last steps: read the line "your Creature is in no fight now".
 #   What each line proves is in bwvr/docs/creature.md, section 6.6.
+#   With -Set "fake_controller_gestures=19 68;fake_controller_gesture_start=0 45"
+#   the second draw is a closed heart that starts at the dip at its top, which
+#   the game does not match. fake_controller_gesture_back=0 1 draws it in the
+#   other direction. The lines "the shape of the draw" and "the game took the
+#   heart" prove gesture_assist=1 (section 6.10).
 #
 # -Kind fightbook:
 #   The start of the kind "fightstart", and then the spell book in the fight
@@ -616,8 +624,8 @@ if ($Kind -like 'fight*') {
                '^comfort      : (the game moved its own camera|the fight is over|the snap turn is refused|turned )|' +
                '^god view     : (the view goes|turned |zoomed |the walk with the stick (starts|stopped))|' +
                '^grab         : (an anchor|released)|^teleport     : A is |' +
-               '^controllers  : (the fake hand (aims|has no|traces|will trace)|the \w+ button |the stick of the other hand)|' +
-               '^gesture sheet: the gestures|^gesture      : (the draw (starts|ends)|the game (asked|gets)|the path)|' +
+               '^controllers  : (the fake hand (aims|has no|traces|will trace)|test keys: this trace|the \w+ button |the stick of the other hand)|' +
+               '^gesture sheet: the gestures|^gesture      : (the draw (starts|ends)|the game |the path|the shape of|its path|gesture_assist|\d+ shapes)|' +
                '^spell book   : (spell_book_fight|a tap of B|the book (opens|closes|does not)|the pointing hand|fight: |test: )|' +
                '^creature cmd : the trigger'
     $most = 250

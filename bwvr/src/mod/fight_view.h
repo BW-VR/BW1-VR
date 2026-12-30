@@ -34,3 +34,10 @@ void FightViewRayResult(int hit);
 // seeds and gestures the miracles that your Creature has learned, each
 // gesture one time. The count of the miracles, or -1 with no fight mode.
 int FightViewGestures(int* special, int seeds[], int gestures[], int most);
+
+// For the spell book in a fight (spell_book.cpp): the fight mode is on and
+// your Creature has a foe. *full: its queue of moves has no room.
+bool FightViewOwnFight(bool* full);
+// The game's own test of a gesture of a fight: a ray from the body of your
+// Creature to the body of the other one hits its mesh.
+bool FightViewLineFree();

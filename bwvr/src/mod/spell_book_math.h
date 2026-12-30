@@ -89,6 +89,41 @@ const int kKeyNext = 1001;   // the cell that goes to the next page
 const int kKeyEmpty = -1;    // a cell with nothing in it
 inline bool IsNavKey(int key) { return key == kKeyBack || key == kKeyNext; }
 
+// THE BOOK OF A FIGHT (spell_book_fight=1). In a fight of Creatures the book
+// has the moves of the fight: the special move of your Creature, and then the
+// miracles that it knows. The special move is no seed type, so it has a key of
+// its own, and it has no orb: its socket shows its gesture.
+const int kKeySpecial = 1002;
+// An item with an orb of the game: a miracle.
+inline bool IsOrbKey(int key) {
+  return key >= 0 && key < kKeyTypes * kKeyLevels;
+}
+
+// An item of the book of a fight: its key, and the gesture that the game asks
+// for.
+struct Move {
+  int key;
+  int gesture;
+};
+
+// The moves of a fight from the list of the game: the gesture of the special
+// move (0 for none), and the seed types and the gestures of the miracles. The
+// game takes the first move with a gesture, so a second move with the same
+// gesture is not in the book. The count of the moves.
+inline int MovesOfFight(int special, const int seeds[], const int gestures[],
+                        int count, Move out[], int most) {
+  int moves = 0;
+  if (special > 0 && moves < most) out[moves++] = {kKeySpecial, special};
+  for (int i = 0; i < count && moves < most; ++i) {
+    bool seen = gestures[i] <= 0;
+    for (int k = 0; k < moves; ++k) {
+      seen = seen || out[k].gesture == gestures[i];
+    }
+    if (!seen) out[moves++] = {seeds[i], gestures[i]};
+  }
+  return moves;
+}
+
 inline int PagesOf(const int keys[], int count, int starts[], int most) {
   int pages = 0, on_page = 0, end = 0;
   for (int i = 0; i < count;) {
@@ -502,6 +537,18 @@ inline int Pick(const Layout& l, const float hand[3], int current) {
   return -1;
 }
 
+// The hand is on the page: hand is the hand in the space of the plane
+// (InPlane). The page has a margin round it, and the depth is that of a pick
+// that stays. In a fight a press here is a press on the book, also between two
+// items.
+const float kPageMarginM = 0.02f;
+
+inline bool OnPage(const Layout& l, const float hand[3]) {
+  return fabsf(hand[0]) <= 0.5f * l.width_m + kPageMarginM &&
+         fabsf(hand[1]) <= 0.5f * l.height_m + kPageMarginM &&
+         fabsf(hand[2]) <= kKeepDepthM;
+}
+
 // THE OPEN AND THE CLOSE. One step a frame.
 struct OpenInput {
   bool press;      // the button of the book went down on this frame
@@ -511,6 +558,7 @@ struct OpenInput {
   bool ring;       // the ring is open or still shows
   bool menu;       // a dialog box or the game menu is up
   bool plucked;    // the pointing hand took a miracle from the book
+  bool changed;    // a fight started or ended, so the book has another list
 };
 
 enum OpenEvent {
@@ -522,6 +570,7 @@ enum OpenEvent {
   kClosedMenu,
   kClosedPluck,
   kClosedCannot,   // the hand or the game cannot keep the book now
+  kClosedFight,    // a fight started or ended
 };
 
 inline int OpenStep(bool* open, const OpenInput& in) {
@@ -531,6 +580,8 @@ inline int OpenStep(bool* open, const OpenInput& in) {
       why = kClosedRing;
     } else if (in.menu) {
       why = kClosedMenu;
+    } else if (in.changed) {
+      why = kClosedFight;
     } else if (in.plucked) {
       why = kClosedPluck;
     } else if (!in.can_open) {
@@ -550,6 +601,9 @@ inline int OpenStep(bool* open, const OpenInput& in) {
 // The grip of the pointing hand on the book. The press of the grip on a
 // picked item is the pluck, and the book keeps the grip from the game until
 // the grip opens. A grip that closes with no item picked stays the game's.
+// In a fight the trigger does the same, and on_page is true while the hand is
+// on the page (OnPage): then the book keeps the press with no item picked
+// too, because each press that reaches the game is a move of the fight.
 struct GripClaim {
   bool before;  // the grip was down on the last pump
   bool claim;   // the book holds this press of the grip
@@ -558,7 +612,7 @@ struct GripClaim {
 // Returns true while the book holds the grip. *pluck is true on the pump of
 // the press.
 inline bool GripStep(GripClaim* g, bool grip, bool open, int picked,
-                     bool* pluck) {
+                     bool* pluck, bool on_page = false) {
   *pluck = false;
   const bool edge = grip && !g->before;
   g->before = grip;
@@ -566,9 +620,9 @@ inline bool GripStep(GripClaim* g, bool grip, bool open, int picked,
     g->claim = false;
     return false;
   }
-  if (edge && open && picked >= 0) {
+  if (edge && open && (picked >= 0 || on_page)) {
     g->claim = true;
-    *pluck = true;
+    *pluck = picked >= 0;
   }
   return g->claim;
 }

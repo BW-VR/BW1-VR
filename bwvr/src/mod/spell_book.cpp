@@ -75,6 +75,20 @@
 // grip that opens before that puts the miracle back: the bubble springs back
 // to its cell. So the player can let go of a wrong miracle with no cost.
 //
+// THE BOOK OF A FIGHT (spell_book_fight=1). In a fight of Creatures the game
+// asks for no miracle of a Worship Site. It asks for the gestures of the
+// moves: the special move of your Creature, and the miracles that it knows
+// (fn_005CFDE0). So while the fight mode is on, the book has these moves, from
+// the same list as the sheet over the palm (FightViewGestures). One press of
+// the grip or of the trigger on a move sends it, with no pull: the press gives
+// the game one match of the gesture of the move (GestureAirForce), and the
+// game puts the move in the queue and sends its own packet. The book closes at
+// the press, because the hand must aim at a Creature again. When the game does
+// not take the move, the card says why. Each press on the page stays with the
+// book until it opens, also between two moves, because in a fight each press
+// that the game gets is an attack, a block or a walk. The book closes when a
+// fight starts or ends, so its list never changes under the hand.
+//
 // THE KEYS of bwvr.ini:
 //
 //   spell_book=1             0: the first face button of the hand that does
@@ -87,6 +101,10 @@
 //                            closes when that palm turns down. 0: the palm
 //                            shows the sheet of the gestures
 //                            (gesture_sheet.cpp)
+//   spell_book_fight=1       in a fight of Creatures the book has the moves
+//                            of the fight, and one press sends a move. 0: the
+//                            book has the miracles of the Worship Sites in a
+//                            fight too
 //   spell_book_pull_cm=20    the pull that takes a miracle out of the book,
 //                            in cm of hand motion, 3 to 30. 0: the grip
 //                            takes the miracle at once
@@ -137,6 +155,8 @@
 #include "controllers.h"
 #include "cutscene_window.h"
 #include "debug_menu.h"
+#include "fight_math.h"
+#include "fight_view.h"
 #include "gesture_panel.h"
 #include "gesture_panel_math.h"
 #include "haptics.h"
@@ -165,6 +185,11 @@ bool IsCreatureType(int type);
 // miracle.cpp: the game's own drop of the miracle in the Hand, before the
 // next interface step, as the button B does it.
 void MiracleBookCancel();
+// gesture_air.cpp: one match of a gesture for the step of a fight, with no
+// drawing (fight_math::Force).
+bool GestureAirForce(int type, const char* why);
+bool GestureAirCanForce();
+const fight_math::Force& GestureAirForceNow();
 // hint_card.cpp: the check of a line of a hint card (text_fit_test=1).
 void HintCardCheckLine(const wchar_t* text);
 
@@ -313,6 +338,7 @@ const wchar_t* ItemName(int key) {
   static wchar_t buffer[48];
   if (key == kKeyBack) return L"Back";
   if (key == kKeyNext) return L"Next";
+  if (key == kKeySpecial) return L"Special move";
   if (!KeyOk(key)) return L"a miracle";
   const int type = TypeOfKey(key), level = LevelOfKey(key);
   if (level == 0) return kSeedName[type];
@@ -324,7 +350,7 @@ const wchar_t* ItemName(int key) {
 
 const char* NarrowName(int key) {
   static char buffer[48];
-  if (!KeyOk(key) && !IsNavKey(key)) return "a miracle";
+  if (!KeyOk(key) && !IsNavKey(key) && key != kKeySpecial) return "a miracle";
   size_t n = 0;
   for (const wchar_t* w = ItemName(key); *w != 0 && n + 1 < sizeof(buffer);
        ++w) {
@@ -340,6 +366,7 @@ const wchar_t* BadgeName(int key) {
   static wchar_t buffer[48];
   if (key == kKeyBack) return L"Back";
   if (key == kKeyNext) return L"Next";
+  if (key == kKeySpecial) return L"Special move";
   if (!KeyOk(key)) return L"";
   const int type = TypeOfKey(key), level = LevelOfKey(key);
   const wchar_t* name = kSeedName[type];
@@ -475,6 +502,7 @@ bool g_ring = true;       // spell_book_ring: the items on a ring
 bool g_ring_order = true; // spell_book_ring_order: the reading order
 // spell_book_look: the book is a scroll with a socket for each miracle
 bool g_look = true;
+bool g_fight_on = true;   // spell_book_fight: the book of a fight
 bool g_game_ok = false;   // the functions of the game have their bytes
 
 bool IniPath(char path[MAX_PATH]) {
@@ -520,6 +548,7 @@ void ReadSettings() {
   g_ring = IniKey("spell_book_ring", 1) != 0;
   g_ring_order = IniKey("spell_book_ring_order", 1) != 0;
   g_look = IniKey("spell_book_look", 1) != 0;
+  g_fight_on = IniKey("spell_book_fight", 1) != 0;
   g_game_ok =
       SameBytes(kCanRequest, kCanRequestBytes, sizeof(kCanRequestBytes)) &&
       SameBytes(kSendPacket, kSendPacketBytes, sizeof(kSendPacketBytes)) &&
@@ -590,6 +619,16 @@ void ReadSettings() {
                    "at most miracle_cancel_ms and 5 cm) opens and closes the "
                    "book, while no miracle is in the Hand"
                  : "a tap of B does not open the book");
+  ModLog("spell book   : spell_book_fight=%d: %s%s", g_fight_on ? 1 : 0,
+         g_fight_on ? "in a fight of Creatures the book has the special move "
+                      "and the miracles that your Creature knows, and one "
+                      "press of the grip or of the trigger sends a move"
+                    : "in a fight of Creatures the book has the miracles of "
+                      "the Worship Sites",
+         g_fight_on && !GestureAirCanForce()
+             ? ". The hook of the gesture match is not there, so the book has "
+               "the miracles of the Worship Sites in a fight too"
+             : "");
   ModLog("spell book   : spell_book_orbs=%d: %s", g_orbs ? 1 : 0,
          g_orbs ? "each cell shows the orb of the game, the glass ball with "
                   "the miracle in it"
@@ -608,9 +647,17 @@ void ReadSettings() {
 
 // --- the frame state -------------------------------------------------------------
 
+// THE FIGHT of this frame: the fight mode is on, your Creature fights, and a
+// press can give the game a move (spell_book_fight=1). The book that is open
+// keeps the kind of its opening.
+bool g_fight_now = false;
+bool g_fight_full = false;    // the queue of moves of your Creature is full
+bool g_fight_book = false;    // the open book is the book of a fight
+
 // The book of all miracles is on: the key debug_all_book, and the function
-// of the game with its bytes. It does not need the switch "Unlock all".
-bool AllBook() { return g_all_book && g_into_ok; }
+// of the game with its bytes. It does not need the switch "Unlock all". A
+// fight has its own book.
+bool AllBook() { return g_all_book && g_into_ok && !g_fight_book; }
 
 // The shape of the book (spell_book_math, THE SHAPES): with spell_book_ring=1
 // a book of 1 to 6 items is a ring, and a page of the book of all miracles a
@@ -636,6 +683,7 @@ struct Item {
   const wchar_t* why;  // why not, for a dim item
   bool last;         // the last miracle, which the gesture "again" asks for
   bool creature;     // its chain starts with the inverse spiral
+  int gesture;       // the gesture of a move of a fight, else 0
 };
 
 Item g_items[kMaxItems];
@@ -669,6 +717,18 @@ bool g_open_by_palm = false;      // the palm opened the book that is open
 uint64_t g_palm_opens = 0, g_palm_closes = 0;
 GripClaim g_grip = {};
 volatile LONG g_grip_claimed = 0;  // the book holds the grip now
+GripClaim g_trigger = {};          // the trigger, in a fight only
+bool g_pluck_trigger = false;      // that pluck was a press of the trigger
+// The other button of a hand that closes comes a moment after the first one,
+// and the first one closes the book. So the press of a move keeps both
+// buttons from the game for this long.
+const double kBothSeconds = 0.3;
+double g_fight_hold_until = 0.0;
+// The move that the game did not take yet, or -1.
+int g_move_type = -1;
+uint64_t g_move_frame = 0;
+double g_move_at = 0.0;
+uint64_t g_moves_taken = 0;
 volatile LONG g_pluck_asked = 0;  // the pump saw a pluck
 int g_pluck_type = -1;            // the type of that pluck
 int g_request_type = -1;          // the request for the interface step
@@ -853,6 +913,7 @@ void BuildAllList(const GameNow& g) {
                     IsCreatureType(TypeOfKey(cells[c]));
     item.can = IsNavKey(cells[c]) || (cells[c] >= 0 && ready);
     item.why = item.can || cells[c] < 0 ? L"" : L"The Hand must be empty";
+    item.gesture = 0;
   }
 }
 
@@ -887,12 +948,45 @@ void TownWords(const GameNow& g, char* out, size_t size) {
   if (count == 0) strncat_s(out, size, "the player has no town", _TRUNCATE);
 }
 
+// Why the book of a fight has a dim move, or why the game took no move.
+const wchar_t kWhyFull[] = L"Your Creature has moves to do first";
+const wchar_t kWhyLine[] = L"It cannot hit the other Creature now";
+const wchar_t kWhyLate[] = L"The game did not take it. Try again";
+const wchar_t kNoMove[] = L"Your Creature knows no move";
+
+// The list of the book of a fight: the moves that the game asks a gesture for
+// (FightViewGestures, as the sheet over the palm).
+void BuildFightList() {
+  int special = 0;
+  int seeds[kSeedTypes], gestures[kSeedTypes];
+  const int count = FightViewGestures(&special, seeds, gestures, kSeedTypes);
+  Move moves[kMaxItems];
+  const int found =
+      count < 0 ? 0
+                : MovesOfFight(special, seeds, gestures, count, moves,
+                               kMaxItems);
+  if (found == 0) g_empty_why = kNoMove;
+  for (int i = 0; i < found; ++i) {
+    Item& item = g_items[g_count++];
+    item.type = moves[i].key;
+    item.can = !g_fight_full;
+    item.why = item.can ? L"" : kWhyFull;
+    item.last = false;
+    item.creature = false;
+    item.gesture = moves[i].gesture;
+  }
+}
+
 // The list of this frame: each miracle of an icon of a Worship Site of the
 // player whose magic type is on, one item for each seed type. The last
 // miracle comes first.
 void BuildList(const GameNow& g) {
   g_count = 0;
   g_empty_why = L"";
+  if (g_fight_book) {
+    BuildFightList();
+    return;
+  }
   if (AllBook()) {
     BuildAllList(g);
     return;
@@ -944,6 +1038,7 @@ void BuildList(const GameNow& g) {
       Item& item = g_items[g_count++];
       item.type = type;
       item.last = type == last;
+      item.gesture = 0;
       item.creature =
           *reinterpret_cast<const int32_t*>(SeedInfo(type) + kInfoGestures) ==
           2;
@@ -1046,6 +1141,8 @@ struct Look {
   int shape;         // spell_book_math::kShapeGrid, kShapeRing or kShapeRingPage
   int order;         // spell_book_math::kOrderClock, kOrderRows or kOrderSides
   bool scroll;       // spell_book_look=1: the scroll with sockets
+  bool fight;        // the book of a fight
+  int gesture[kMaxItems];  // the gesture of each move of a fight
   wchar_t title[48];
   wchar_t note[64];
 };
@@ -1263,6 +1360,21 @@ void DrawBubbleShapes(int type, float x, float y, float r) {
   const int second = *reinterpret_cast<const int32_t*>(info + kInfoGestures + 4);
   DrawShape(first, x - 0.42f * r, y, 0.55f * r);
   DrawShape(second, x + 0.30f * r, y, 0.95f * r);
+}
+
+// Item i has the orb of the game. The special move of a fight has none.
+bool HasOrb(const Look& look, int i) {
+  return look.orbs && IsOrbKey(look.type[i]);
+}
+
+// The fill of a bubble with no orb: amber for a move or a miracle of the
+// Creature, and blue for the others.
+const Rgb& FillOf(const Look& look, int i) {
+  if (!look.can[i]) return kDimFill;
+  if (look.type[i] == kKeySpecial) return kCreatureFill;
+  return !IsNavKey(look.type[i]) && IsCreatureType(TypeOfKey(look.type[i]))
+             ? kCreatureFill
+             : kGod;
 }
 
 bool SameLook(const Look& a, const Look& b) {
@@ -1483,10 +1595,9 @@ void ScrollCells(const Look& look, const Layout& l) {
     // With no orb of the game (spell_book_orbs=0, or a check of the code of
     // the bubble failed), the socket holds the flat picture of the flat page:
     // the blue or amber fill, and the white gestures of the ink pass.
-    const Rgb& fill =
-        !look.can[i] ? kDimFill
-        : IsCreatureType(TypeOfKey(look.type[i])) ? kCreatureFill
-                                                  : kGod;
+    // The special move of a fight always has it.
+    const Rgb& fill = FillOf(look, i);
+    const bool orb = HasOrb(look, i);
     for (int y = y0 < 0 ? 0 : y0; y < y1 && y < g_height_px; ++y) {
       const float py = y + 0.5f;
       uint8_t* row = g_base + static_cast<size_t>(y) * kTexture * 4;
@@ -1496,7 +1607,7 @@ void ScrollCells(const Look& look, const Layout& l) {
         const float in = Clamp01(hole + 0.5f - d);
         if (in <= 0.0f) continue;
         uint8_t* out = row + x * 4;
-        if (!look.orbs) {
+        if (!orb) {
           Over(out, fill, (look.can[i] ? 0.95f : 0.6f) * in);
           continue;
         }
@@ -1569,6 +1680,9 @@ void Raster(const Look& look) {
       SelectObject(g_dc, g_title_font);
       DrawTextW(g_dc, look.type[i] == kKeyBack ? L"<" : L">", -1, &seal,
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    } else if (look.fight && !HasOrb(look, i)) {
+      // A move of a fight has one gesture.
+      DrawShape(look.gesture[i], bx, by, 1.15f * br);
     } else if (i != look.pulled && !look.orbs) {
       // The two gestures of the chain in the bubble: the start (the spiral
       // or the inverse spiral) small at the left, and the gesture of the
@@ -1620,16 +1734,12 @@ void Raster(const Look& look) {
   const float socket_alpha = g_page ? 0.45f : 0.30f;
   for (int i = 0; !scroll && i < look.count; ++i) {
     if (look.type[i] == kKeyEmpty) continue;
-    const bool nav = IsNavKey(look.type[i]);
     float bx = 0.0f, by = 0.0f, br = 0.0f;
     Bubble(l, i, &bx, &by, &br);
     float cx = 0.0f, cy = 0.0f;
     CellPixel(l, i, &cx, &cy);
     const bool lit = i == look.hover;
-    const Rgb& fill =
-        !look.can[i]                                        ? kDimFill
-        : !nav && IsCreatureType(TypeOfKey(look.type[i]))    ? kCreatureFill
-                                                             : kGod;
+    const Rgb& fill = FillOf(look, i);
     const float half = HalfCell(l, i);
     const int x0 = static_cast<int>(cx - half);
     const int y0 = static_cast<int>(cy - 0.5f * cell);
@@ -1671,7 +1781,7 @@ void Raster(const Look& look) {
         } else {
           Over(out, ring_color, ring_alpha * ring);
         }
-        if (look.orbs && !nav) {
+        if (HasOrb(look, i)) {
           // The hole of the orb. The game draws the orb in the eye picture
           // under the page. A miracle that the game refuses now keeps a veil
           // of the page over its orb.
@@ -1853,13 +1963,16 @@ void BuildLook(Look* look) {
   look->shape = BookShape();
   look->order = BookOrder();
   look->scroll = g_look;
+  look->fight = g_fight_book;
   for (int i = 0; i < g_count; ++i) {
     look->type[i] = g_items[i].type;
     look->can[i] = g_items[i].can;
     look->last[i] = g_items[i].last;
+    look->gesture[i] = g_items[i].gesture;
   }
   if (g_count == 0) {
-    wcscpy_s(look->title, L"No miracle to ask for now");
+    wcscpy_s(look->title,
+             g_fight_book ? L"No move now" : L"No miracle to ask for now");
     wcsncpy_s(look->note, g_empty_why, _TRUNCATE);
     return;
   }
@@ -1872,6 +1985,8 @@ void BuildLook(Look* look) {
     swprintf_s(look->title, L"%s%s", ItemName(item.type),
                item.last ? L" (again)" : L"");
     if (!item.can) wcsncpy_s(look->note, item.why, _TRUNCATE);
+  } else if (g_fight_book) {
+    wcscpy_s(look->title, L"Moves of the fight");
   } else if (AllBook()) {
     swprintf_s(look->title, L"Miracles %d of %d", g_all_page + 1, g_pages);
   } else {
@@ -2033,8 +2148,9 @@ void FlagsForSave(bool before_save) {
 const char* const kCloseWords[] = {
     "", "", "", "the button", "the ring opened", "a dialog box or the game "
     "menu is up", "the pointing hand took a miracle", "the book cannot stay "
-    "now"};
+    "now", "a fight started or ended"};
 const char kClosePalmWords[] = "the palm turned down";
+const char kCloseMoveWords[] = "a press sent a move of the fight";
 
 void SetNotice(const wchar_t* text) {
   wcsncpy_s(g_notice, text, _TRUNCATE);
@@ -2098,6 +2214,93 @@ void Pluck(const GameNow& g, uint64_t frame, bool* plucked) {
     why[n] = 0;
     ModLog("spell book   : the pointing hand takes %s from the book, and the "
            "game refuses it: %s, frame %llu", NarrowName(type), why, frame);
+  }
+}
+
+// The words of a wide text for the log.
+void Narrow(const wchar_t* text, char* out, size_t size) {
+  size_t n = 0;
+  for (; *text != 0 && n + 1 < size; ++text) {
+    out[n++] = static_cast<char>(*text);
+  }
+  out[n] = 0;
+}
+
+// A press on a move of the book of a fight.
+void PluckMove(uint64_t frame, bool* plucked) {
+  int index = -1;
+  for (int i = 0; i < g_count; ++i) {
+    if (g_items[i].type == g_pluck_type) index = i;
+  }
+  if (index < 0) return;
+  const Item& item = g_items[index];
+  const char* button =
+      g_pluck_trigger ? "left button (the trigger)" : "right button (the grip)";
+  if (item.can && GestureAirForce(item.gesture, "a press on the book")) {
+    *plucked = true;
+    g_move_type = item.type;
+    g_move_frame = frame;
+    g_move_at = NowSeconds();
+    g_fight_hold_until = g_move_at + kBothSeconds;
+    ++g_plucks;
+    HapticsPulseHands(2, haptics_math::kActivate);
+    AudioCue(kAudioCueRingChoose, g_left ? 0.4f : -0.4f);
+    if (LogRoom()) {
+      ModLog("spell book   : fight: a press of the %s on %s (gesture type %d). "
+             "The book asks the game for the move, frame %llu", button,
+             NarrowName(item.type), item.gesture, frame);
+    }
+    return;
+  }
+  ++g_refusals;
+  HapticsPulseHands(2, haptics_math::kRefused);
+  const wchar_t* words = item.can ? kWhyLate : item.why;
+  SetNotice(words);
+  if (LogRoom()) {
+    char why[64];
+    Narrow(words, why, sizeof(why));
+    ModLog("spell book   : fight: a press of the %s on %s, and the move cannot "
+           "go now: %s, frame %llu", button, NarrowName(item.type), why, frame);
+  }
+}
+
+// After that press: the game takes the move in one of its next steps, or it
+// does not take it in fight_math::kForceSeconds. A game that is paused makes
+// no step, so the book has a limit of its own.
+void WatchMove(uint64_t frame) {
+  if (g_move_type < 0) return;
+  const fight_math::Force force = GestureAirForceNow();
+  const int type = g_move_type;
+  if (force.state == fight_math::kForceTaken) {
+    g_move_type = -1;
+    ++g_moves_taken;
+    if (LogRoom()) {
+      ModLog("spell book   : fight: the game took %s, %llu frames after the "
+             "press, frame %llu", NarrowName(type), frame - g_move_frame,
+             frame);
+    }
+    return;
+  }
+  const bool late = force.state == fight_math::kForceLate ||
+                    NowSeconds() - g_move_at > fight_math::kForceSeconds + 0.2;
+  if (g_fight_now && !late) return;
+  GestureAirForce(0, "");
+  g_move_type = -1;
+  char why[64] = "the fight ended";
+  if (g_fight_now) {
+    const wchar_t* words = g_fight_full    ? kWhyFull
+                           : force.blocked ? kWhyLine
+                                           : kWhyLate;
+    ++g_refusals;
+    HapticsPulseHands(2, haptics_math::kRefused);
+    SetNotice(words);
+    Narrow(words, why, sizeof(why));
+  }
+  if (LogRoom()) {
+    ModLog("spell book   : fight: the game did not take %s: %s. The game %s, "
+           "%llu frames after the press, frame %llu", NarrowName(type), why,
+           force.asked ? "asked for its gesture" : "did not ask for its gesture",
+           frame - g_move_frame, frame);
   }
 }
 
@@ -2511,9 +2714,7 @@ void ShowOrbs(const Look& look, uint64_t frame) {
   const Layout l = LayoutFor(look.count, look.shape, look.order);
   int shown = 0;
   for (int i = 0; i < look.count; ++i) {
-    if (i == look.pulled || look.type[i] < 0 || IsNavKey(look.type[i])) {
-      continue;
-    }
+    if (i == look.pulled || !IsOrbKey(look.type[i])) continue;
     float x = 0.0f, y = 0.0f;
     OrbCenter(l, i, &x, &y);
     float at[3], world[3], units = 0.0f;
@@ -2572,6 +2773,34 @@ bool SpellBookTapCanOpen() {
   RingHand hand;
   return ControllersRingHand(&hand) && hand.active && hand.usable &&
          !hand.dialog;
+}
+
+bool SpellBookFightNow() { return g_fight_now; }
+
+// The hand is on the page of the book of a fight, or a press there sent a
+// move a moment ago.
+bool SpellBookOnFightPage() {
+  if (NowSeconds() < g_fight_hold_until) return true;
+  return g_open && g_fight_book && g_have_plane && g_point_valid &&
+         OnPage(g_layout, g_point_at);
+}
+
+int SpellBookFightValue() {
+  ReadSettings();
+  return g_game_ok && GestureAirCanForce() ? (g_fight_on ? 1 : 0)
+                                           : kDebugCannot;
+}
+
+void SpellBookFightChange(const char* by) {
+  ReadSettings();
+  g_fight_on = !g_fight_on;
+  ControllersGrabPulse(1, 0.5f, g_fight_on ? 0.40f : 0.08f);
+  ModLog("spell book   : %s: spell_book_fight=%d. %s, frame %llu", by,
+         g_fight_on ? 1 : 0,
+         g_fight_on ? "In a fight the book has the moves of the fight"
+                    : "In a fight the book has the miracles of the Worship "
+                      "Sites",
+         ControllersFrameCount());
 }
 
 void SpellBookTapB(float seconds, float moved_m) {
@@ -2723,8 +2952,13 @@ void SpellBookFrame() {
   const bool have_game = ReadGame(&g);
   if (have_game && g_all) ApplyAll(g, frame);
   if (have_game) Watch(g, frame);
+  g_fight_now = g_on && g_fight_on && have_game && GestureAirCanForce() &&
+                FightViewOwnFight(&g_fight_full);
+  if (!g_fight_now) g_fight_full = false;
+  WatchMove(frame);
   if (!g_on || !g_game_ok) {
     g_open = false;
+    g_fight_book = false;
     return;
   }
   RingHand hand;
@@ -2778,6 +3012,7 @@ void SpellBookFrame() {
   in.can_open = can_stay && (hand.book_face || g_tap_b);
   in.ring = RadialMenuShows();
   in.menu = have_hand && hand.dialog;
+  in.changed = g_open && g_fight_now != g_fight_book;
   // The palm that turns up (spell_book_palm=1). It opens the book only when
   // a press could open it, when the hand holds nothing (no grip on the land,
   // no grip, no ring), and when the row of the gestures does not want the
@@ -2804,8 +3039,10 @@ void SpellBookFrame() {
   if (palm_open) in.press = true;
   bool plucked = false;
   if (InterlockedExchange(&g_pluck_asked, 0) != 0 && g_open && have_game &&
-      g_pull.state == kPullNone) {
-    if (IsNavKey(g_pluck_type)) {
+      g_pull.state == kPullNone && !in.changed) {
+    if (g_fight_book) {
+      PluckMove(frame, &plucked);
+    } else if (IsNavKey(g_pluck_type)) {
       // THE TURN OF THE PAGE: the grip on the cell "Back" or "Next". The
       // book stays open, and the hand stays on the cell.
       const bool next = g_pluck_type == kKeyNext;
@@ -2821,7 +3058,7 @@ void SpellBookFrame() {
       Pluck(g, frame, &plucked);
     }
   }
-  if (g_pull.state == kPullOut && g_open && have_game) {
+  if (g_pull.state == kPullOut && g_open && have_game && !in.changed) {
     PullStep(g, frame, &plucked);
   }
   in.plucked = plucked;
@@ -2835,6 +3072,8 @@ void SpellBookFrame() {
   }
   if (event == kOpened) {
     g_open_by_palm = palm_open;
+    g_fight_book = g_fight_now;
+    g_point_valid = false;
     if (palm_open) ++g_palm_opens;
     ++g_opens;
     g_left = hand.left;
@@ -2867,12 +3106,16 @@ void SpellBookFrame() {
     if (event == kClosedButton) HapticsPulseHands(1, haptics_math::kTick);
     if (LogRoom()) {
       ModLog("spell book   : the book closes: %s, frame %llu",
-             closed_by_palm ? kClosePalmWords : kCloseWords[event], frame);
+             closed_by_palm                          ? kClosePalmWords
+             : g_fight_book && event == kClosedPluck ? kCloseMoveWords
+                                                     : kCloseWords[event],
+             frame);
     }
   }
   if (!g_open) {
     g_hover = -1;
     g_hover_type = -1;
+    g_fight_book = false;
     if (g_pull.state != kPullNone) {
       if (LogRoom()) {
         ModLog("spell book   : the book closes while the hand pulls %s, so "
@@ -2915,12 +3158,13 @@ void SpellBookFrame() {
       empty[n] = 0;
     }
     ModLog("spell book   : the book opens over the %s hand%s, at %.3f %.3f "
-           "%.3f m, %.0f cm from the head, %.0f by %.0f cm. %d miracles: "
+           "%.3f m, %.0f cm from the head, %.0f by %.0f cm. %d %s: "
            "%s%s, frame %llu", left ? "left" : "right",
            g_open_by_palm ? ", because its palm turned up" : "", center[0],
            center[1],
            center[2], controller_math::Distance(center, head) * 100.0f,
            g_layout.width_m * 100.0f, g_layout.height_m * 100.0f, g_count,
+           g_fight_book ? "moves of the fight" : "miracles",
            g_count > 0 ? words : "none. ", empty, frame);
   }
   // THE BOOK OF ALL MIRACLES: the page and what the towns know, at each open
@@ -2985,7 +3229,9 @@ void SpellBookFrame() {
       if (hover >= 0) {
         ModLog("spell book   : the pointing hand is at %s%s, frame %llu",
                NarrowName(hover_type),
-               g_items[hover].can ? "" : ", which the game refuses now",
+               g_items[hover].can ? ""
+               : g_fight_book     ? ", which cannot go now"
+                                  : ", which the game refuses now",
                frame);
       } else {
         ModLog("spell book   : the pointing hand is at no miracle of the "
@@ -3032,10 +3278,28 @@ bool SpellBookHidesGlow() { return g_open && g_point; }
 bool SpellBookPumpGrip(bool grip_down) {
   if (!g_on) return false;
   bool pluck = false;
-  const bool claim = GripStep(&g_grip, grip_down, g_open, g_hover, &pluck);
+  const bool page = SpellBookOnFightPage();
+  const bool claim =
+      GripStep(&g_grip, grip_down, g_open || page, g_hover, &pluck, page);
   InterlockedExchange(&g_grip_claimed, claim ? 1 : 0);
   if (pluck) {
     g_pluck_type = g_hover_type;
+    g_pluck_trigger = false;
+    InterlockedExchange(&g_pluck_asked, 1);
+  }
+  return claim;
+}
+
+bool SpellBookPumpTrigger(bool trigger_down) {
+  // Outside a fight the trigger is the game's. Each pump has its step, so a
+  // trigger that is down when the book opens is no press.
+  bool pluck = false;
+  const bool page = g_on && SpellBookOnFightPage();
+  const bool claim =
+      GripStep(&g_trigger, trigger_down, page, g_hover, &pluck, page);
+  if (pluck) {
+    g_pluck_type = g_hover_type;
+    g_pluck_trigger = true;
     InterlockedExchange(&g_pluck_asked, 1);
   }
   return claim;
@@ -3151,7 +3415,8 @@ int SpellBookHint(MiracleLine lines[kMiracleLines]) {
   static wchar_t dim[96];
   int count = 0;
   if (g_open && g_count == 0) {
-    lines[count++] = {-1, L"No miracle to ask for now"};
+    lines[count++] = {-1, g_fight_book ? L"No move now"
+                                       : L"No miracle to ask for now"};
     if (g_empty_why[0] != 0) lines[count++] = {-1, g_empty_why};
     return count;
   }
@@ -3168,7 +3433,10 @@ int SpellBookHint(MiracleLine lines[kMiracleLines]) {
     lines[count++] = {kWordGrab, take};
   } else if (g_open && g_hover >= 0 && g_hover < g_count) {
     const Item& item = g_items[g_hover];
-    if (item.can && AllBook() && !g_now_ready) {
+    if (item.can && g_fight_book) {
+      swprintf_s(take, L"Use %s", ItemName(item.type));
+      lines[count++] = {kWordGrab, take};
+    } else if (item.can && AllBook() && !g_now_ready) {
       // A miracle is in the Hand: the take puts it out first.
       swprintf_s(take, L"Change to %s", ItemName(item.type));
       lines[count++] = {kWordGrab, take};
@@ -3181,7 +3449,8 @@ int SpellBookHint(MiracleLine lines[kMiracleLines]) {
       lines[count++] = {-1, dim};
     }
   } else if (g_open) {
-    lines[count++] = {-1, L"Put your hand on a miracle"};
+    lines[count++] = {-1, g_fight_book ? L"Put your hand on a move"
+                                       : L"Put your hand on a miracle"};
   }
   // The line of a dim item already gives the reason of a refusal of that
   // item, so the card does not show the same reason two times.
@@ -3445,6 +3714,11 @@ void SpellBookReport() {
       0) {
     return;
   }
+  if (g_moves_taken > 0) {
+    ModLog("spell book   : fight: the game took %llu moves from the book this "
+           "window (spell_book_fight=1)", g_moves_taken);
+    g_moves_taken = 0;
+  }
   ModLog("spell book   : the book opened %llu times and closed %llu times "
          "this window: %llu pulls (%llu snaps, %llu back into the book), "
          "%llu miracles taken, %llu requests to the game, %llu "
@@ -3484,10 +3758,12 @@ void SpellBookTextFitTest() {
   ReadSettings();
   if (!RasterStart()) return;
   const wchar_t* const kEmptyWhys[] = {L"You have no Worship Site",
-                                       L"Your Worship Site has no miracle"};
+                                       L"Your Worship Site has no miracle",
+                                       kNoMove};
   const wchar_t* const kWhys[] = {
       L"The Hand must be empty", L"The miracle charges now",
       L"No prayer power. Villagers must worship", L"The game refuses it now"};
+  const wchar_t* const kMoveWhys[] = {kWhyFull, kWhyLine, kWhyLate};
   const auto check = [](HFONT font, const wchar_t* text, const RECT& box,
                         int lines, const char* where) {
     text_fit::Check(g_dc, font, text, box.right - box.left,
@@ -3530,6 +3806,11 @@ void SpellBookTextFitTest() {
     check(g_title_font, L"Miracles", band, 1, "spell book title");
     check(g_title_font, L"Miracles: all (test)", band, 1, "spell book title");
     check(g_title_font, L"Miracles 6 of 6", band, 1, "spell book title");
+    check(g_title_font, L"Moves of the fight", band, 1, "spell book title");
+    check(g_title_font, ItemName(kKeySpecial), band, 1, "spell book title");
+    for (const wchar_t* why : kMoveWhys) {
+      check(g_note_font, why, band, 1, "spell book note");
+    }
     check(g_title_font, L"Next: page 6 of 6", band, 1, "spell book title");
     check(g_title_font, L"Back: page 6 of 6", band, 1, "spell book title");
     for (int k = 0; k < key_count; ++k) {
@@ -3542,6 +3823,8 @@ void SpellBookTextFitTest() {
     }
     RECT name;
     NameBox(l, 0, &name, g_look && g_page);
+    check(g_name_font[SizeIndex(l)], BadgeName(kKeySpecial), name, 1,
+          "spell book name");
     for (int k = 0; k < key_count; ++k) {
       check(g_name_font[SizeIndex(l)], BadgeName(keys[k]), name, 1,
             "spell book name");
@@ -3553,6 +3836,14 @@ void SpellBookTextFitTest() {
   HintCardCheckLine(L"Pull farther to take it");
   HintCardCheckLine(L"Open to put it back");
   HintCardCheckLine(L"Put your hand on a miracle");
+  HintCardCheckLine(L"Put your hand on a move");
+  HintCardCheckLine(L"Use Special move");
+  for (const wchar_t* why : kMoveWhys) {
+    HintCardCheckLine(why);
+    wchar_t line[96];
+    swprintf_s(line, L"Special move: %s", why);
+    HintCardCheckLine(line);
+  }
   HintCardCheckLine(L"Next: page 6 of 6");
   HintCardCheckLine(L"Back: page 6 of 6");
   HintCardCheckLine(L"No miracle to ask for now");
@@ -3562,6 +3853,8 @@ void SpellBookTextFitTest() {
     swprintf_s(line, L"Hold and pull out %s", ItemName(keys[k]));
     HintCardCheckLine(line);
     swprintf_s(line, L"Take %s", ItemName(keys[k]));
+    HintCardCheckLine(line);
+    swprintf_s(line, L"Use %s", ItemName(keys[k]));
     HintCardCheckLine(line);
     swprintf_s(line, L"Change to %s", ItemName(keys[k]));
     HintCardCheckLine(line);

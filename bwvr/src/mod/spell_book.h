@@ -21,6 +21,18 @@ void SpellBookFrame();
 // right button). True while the book holds this press of the grip, so the
 // game and the grab of the world do not get it.
 bool SpellBookPumpGrip(bool grip_down);
+// The same for the trigger (the game's left button), in the book of a fight
+// (spell_book_fight=1) only. True while the book holds this press.
+bool SpellBookPumpTrigger(bool trigger_down);
+// THE BOOK OF A FIGHT (spell_book_fight=1). In a fight of Creatures the book
+// has the moves of the fight, and one press on a move sends it.
+// SpellBookFightNow is true in such a fight, with the book open or closed.
+// SpellBookOnFightPage is true while the pointing hand is on its page: then a
+// press is no attack and no block, so the hand has no target (fight_view.cpp).
+bool SpellBookFightNow();
+bool SpellBookOnFightPage();
+int SpellBookFightValue();
+void SpellBookFightChange(const char* by);
 
 // hand_direct.cpp, before the interface step of the game (fn_005D1120): the
 // request of a miracle that the player took from the book goes to the game

@@ -604,6 +604,10 @@ enum Context {
   // The seal with the plus of the sheet of the places waits for the grip at
   // the aim of the pointing hand (bookmark_aim.cpp).
   kCtxMark,
+  // A fight of Creatures: a tap of B opens the book of the moves
+  // (spell_book_fight=1). The game gives the lines of the attack and the
+  // block.
+  kCtxFight,
   kContexts
 };
 // PromptStep counts the shows of each context, and it takes a context past
@@ -619,7 +623,7 @@ const char* const kContextName[kContexts] = {
     "the land, with the leash on", "a leash that is tied to an object",
     "a miracle in the Hand", "the totem or a miracle icon",
     "a room of the Temple", "the door of the Temple or a leash post",
-    "the spell book", "the aim of a new bookmark"};
+    "the spell book", "the aim of a new bookmark", "a fight of Creatures"};
 
 // The dwell, the hold and the count of each context (PromptStep).
 const hint_card_math::PromptRule kRules[kContexts] = {
@@ -643,6 +647,7 @@ const hint_card_math::PromptRule kRules[kContexts] = {
     {0.3f, 5.0f, 4},   // the door of the Temple or a leash post
     {0.0f, 5.0f, 4},   // the spell book: it always shows too
     {0.0f, 5.0f, 4},   // the aim of a new bookmark: it always shows too
+    {1.0f, 6.0f, 4},   // a fight of Creatures
 };
 
 // True for a context about a thing that the Hand or the aim is on. The
@@ -797,6 +802,7 @@ int ContextNow() {
   }
   if (!g_have_facts || g_facts_frame != g_frame) return kCtxNone;
   if (g_facts_holding) return kCtxHolding;
+  if (SpellBookFightNow()) return kCtxFight;
   switch (g_facts_mode) {
     case kModeTake:
       return kCtxTake;
@@ -1155,6 +1161,11 @@ void AddPrompts(Content cards[kHands], int context, bool first_show) {
       }
       break;
     }
+    case kCtxFight:
+      if (SpellBookTapCanOpen()) {
+        AddPrompt(cards, kWordGesture, L"Tap for the moves", kToneOther);
+      }
+      break;
     case kCtxLeashedLand:
       // A tap sends the Creature to the aim, and a hold shows the arc.
       AddPrompt(cards, kWordAction, L"Send the Creature", kToneAction,

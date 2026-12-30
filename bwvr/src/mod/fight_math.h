@@ -283,4 +283,69 @@ inline int PressRays(const float origin[3], const float direction[3],
   return count;
 }
 
+// A MOVE WITH NO DRAWING (spell_book_fight=1). The game asks once a frame for
+// each gesture of a fight (fn_005CFDE0), and it sends the move of the first
+// one that fits the path. A press on the book gives the game that answer one
+// time, with no path (GestureAirForce in gesture_air.cpp). The game asks only
+// while the player can give a move: its queue has room, the action of the
+// interface is the fight, and its left button is up. So the answer waits for
+// the question for kForceSeconds at most.
+//
+// The line between the two Creatures must be free. For a miracle the game
+// tests it after the match and keeps the gesture. For the special move the
+// game takes the gesture first, so a line that is not free loses the move. So
+// the answer waits for a free line too.
+//
+// A match starts the pause of the gestures (GInterface+0x378), in the same
+// step. That shows that the game took the answer.
+const double kForceSeconds = 1.0;
+
+enum ForceState {
+  kForceNone,
+  kForceWaits,  // the game did not take it yet
+  kForceGiven,  // the game got the answer in this step
+  kForceTaken,  // and the pause of the gestures started
+  kForceLate    // the game did not take it in kForceSeconds
+};
+
+struct Force {
+  int state;
+  int type;      // the gesture type
+  double until;
+  bool asked;    // the game asked for this type
+  bool blocked;  // and the line was not free at the last question
+};
+
+inline void ForceStart(Force* f, int type, double now) {
+  f->state = type > 0 ? kForceWaits : kForceNone;
+  f->type = type;
+  f->until = now + kForceSeconds;
+  f->asked = false;
+  f->blocked = false;
+}
+
+// The game asks for the gesture `type`. fight: the step of the fight asks,
+// and not one of the other readers of a gesture.
+inline bool ForceAsked(const Force& f, int type, bool fight, double now) {
+  return f.state == kForceWaits && fight && type == f.type && now < f.until;
+}
+
+// The answer to that question: true gives the game the match, one time.
+inline bool ForceGive(Force* f, bool line_free) {
+  f->asked = true;
+  f->blocked = !line_free;
+  if (!line_free) return false;
+  f->state = kForceGiven;
+  return true;
+}
+
+// After each gesture step of the game. pause: the pause of the gestures runs.
+inline void ForceStep(Force* f, bool pause, double now) {
+  if (f->state == kForceGiven) {
+    f->state = pause ? kForceTaken : kForceLate;
+  } else if (f->state == kForceWaits && now >= f->until) {
+    f->state = kForceLate;
+  }
+}
+
 }  // namespace fight_math

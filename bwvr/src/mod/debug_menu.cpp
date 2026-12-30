@@ -414,6 +414,8 @@ int SpellBookPalmValue();
 void SpellBookPalmChange(const char* by);
 int SpellBookLookValue();
 void SpellBookLookChange(const char* by);
+int SpellBookFightValue();
+void SpellBookFightChange(const char* by);
 // The sheet of the gestures over the palm (gesture_sheet.cpp).
 int GestureSheetValue();
 void GestureSheetChange(const char* by);
@@ -1038,6 +1040,9 @@ const Switch kSwitches[] = {
     {kGroupMiracles, L"Fight sheet", L"What the palm shows in a fight",
      "gesture_sheet_fight", GestureSheetFightValue, GestureSheetFightChange,
      L"game row|sheet"},
+    {kGroupMiracles, L"Fight book", L"What the spell book has in a fight",
+     "spell_book_fight", SpellBookFightValue, SpellBookFightChange,
+     L"miracles|moves"},
     {kGroupMiracles, L"Book ring", L"The miracles of the book on a ring",
      "spell_book_ring", SpellBookRingValue, SpellBookRingChange,
      L"rows|ring"},
@@ -1708,6 +1713,10 @@ const wchar_t* const kTips[] = {
     // Fight sheet
     L"Sheet: in a fight the palm shows the special move and the miracles that "
     L"your Creature knows, with names. Game row: the pictures of the game.",
+    // Fight book
+    L"Moves: in a fight the spell book has the special move and the miracles "
+    L"that your Creature knows, and one press sends a move. Miracles: the "
+    L"miracles of your Worship Sites, which a fight does not take.",
     // Book ring
     L"Ring: up to 6 miracles on a ring, the first at the upper left, and the "
     L"seals Back and Next in its middle. Rows: rows of 3, the seals below.",

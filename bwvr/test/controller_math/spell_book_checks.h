@@ -768,6 +768,81 @@ inline void SpellBookChecks() {
     Check(thin, "the thin ring is 0.06 of a cell, and the bubble keeps its "
           "radius", thin, 1);
   }
+
+  // THE BOOK OF A FIGHT (spell_book_fight).
+  {
+    const int seeds[4] = {2, 6, 7, 12};
+    const int gestures[4] = {5, 8, 5, 9};
+    Move moves[8];
+    int n = MovesOfFight(8, seeds, gestures, 4, moves, 8);
+    Check(n == 3 && moves[0].key == kKeySpecial && moves[0].gesture == 8,
+          "the special move is the first move of the book", n, 3);
+    Check(moves[1].key == 2 && moves[2].key == 12,
+          "a gesture that a move before it has is not in the book",
+          moves[2].key, 12);
+    n = MovesOfFight(0, seeds, gestures, 4, moves, 8);
+    Check(n == 3 && moves[0].key == 2,
+          "with no special move the miracles start", n, 3);
+    Check(MovesOfFight(8, seeds, gestures, 4, moves, 2) == 2,
+          "the list stops at its length", 2, 2);
+    Check(!IsOrbKey(kKeySpecial) && !IsNavKey(kKeySpecial) &&
+              IsOrbKey(KeyOf(29, 2)) && !IsOrbKey(kKeyEmpty) &&
+              !IsOrbKey(kKeyNext),
+          "a miracle has an orb, and the special move has none", 1, 1);
+
+    const Layout l = LayoutFor(3, kShapeRing);
+    const float on[3] = {0.5f * l.width_m, 0.0f, 0.05f};
+    const float beside[3] = {0.5f * l.width_m + 0.03f, 0.0f, 0.0f};
+    const float in_front[3] = {0.0f, 0.0f, 0.12f};
+    Check(OnPage(l, on) && !OnPage(l, beside) && !OnPage(l, in_front),
+          "the page has a margin of 2 cm and a depth of 9 cm", 1, 1);
+    bool every = true;
+    for (int count = 1; count <= kMaxItems; ++count) {
+      const Layout grid = LayoutFor(count, kShapeRing);
+      for (int i = 0; i < count; ++i) {
+        float at[3] = {0.0f, 0.0f, 0.0f};
+        ItemCenter(grid, i, &at[0], &at[1]);
+        for (int side = 0; side < 4; ++side) {
+          float hand[3] = {at[0], at[1], kKeepDepthM};
+          const float keep = kKeepFraction * grid.cell_m;
+          hand[side / 2] += (side % 2) != 0 ? keep : -keep;
+          if (!OnPage(grid, hand)) every = false;
+        }
+      }
+    }
+    Check(every, "a hand that keeps an item is on the page", every, 1);
+
+    GripClaim g = {};
+    bool pluck = false;
+    Check(GripStep(&g, true, true, -1, &pluck, true) && !pluck,
+          "a press between two moves stays with the book and sends nothing", 1,
+          1);
+    Check(GripStep(&g, true, false, -1, &pluck, false) && !pluck,
+          "it stays with the book after the book closed", 1, 1);
+    Check(!GripStep(&g, false, true, 0, &pluck, true),
+          "the release ends it", 0, 0);
+    Check(GripStep(&g, true, true, 1, &pluck, true) && pluck,
+          "a press on a move sends it", pluck, 1);
+    Check(GripStep(&g, true, true, 1, &pluck, true) && !pluck,
+          "a press that stays down sends it one time", pluck, 0);
+    GripStep(&g, false, true, 1, &pluck, true);
+    Check(!GripStep(&g, true, true, -1, &pluck, false),
+          "a press beside the page is the game's", 0, 0);
+    Check(!GripStep(&g, true, true, 1, &pluck, true) && !pluck,
+          "a button that comes to the page while it is down is no press", 0,
+          0);
+
+    bool open = true;
+    OpenInput in = {};
+    in.can_open = true;
+    in.changed = true;
+    in.press = true;
+    Check(OpenStep(&open, in) == kClosedFight && !open,
+          "the start and the end of a fight close the book", open, 0);
+    in.changed = false;
+    Check(OpenStep(&open, in) == kOpened && open,
+          "and a press opens it again", open, 1);
+  }
 }
 
 }  // namespace spell_book_checks

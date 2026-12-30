@@ -3790,9 +3790,11 @@ void PumpButtons(ULONGLONG now) {
   // THE PANEL OF PLACES (places_panel.cpp) and THE DEBUG WINDOW
   // (debug_window.cpp). While one is open, the trigger presses its parts
   // and does not reach the game.
+  // THE BOOK OF A FIGHT (spell_book.cpp) takes a press on its page too.
+  const bool book_trigger = SpellBookPumpTrigger(RawDown(kLeft));
   const bool panel_claim =
       PlacesPanelHoldsTrigger() || DebugWindowHoldsTrigger() ||
-      WelcomePageHoldsTrigger();
+      WelcomePageHoldsTrigger() || book_trigger;
   bool command_claim = panel_claim;
   {
     const bool ok = usable && DirectHandNow() && g_pointer_owned &&

@@ -1214,17 +1214,24 @@ again: your Creature does the moves one after the other.
 
 You can walk, turn, zoom, teleport and move the land in a fight.
 
-For the special move, hold B and draw its gesture in the air. Open
+For the special move and the miracles of your Creature, tap B. The
+spell book opens over your left hand with the moves of the fight. Put
+your right hand on a move, and close the grip or press the trigger one
+time. Your Creature does the move, and the book closes. Tap B again to
+close the book with no move.
+
+You can also hold B and draw the gesture of a move in the air. Open
 your grip first. Turn the palm of your left hand up to see the gesture
 of the special move, and of each miracle that your Creature knows. In
-a fight, only these gestures work. The miracles of your Worship Sites
-do not.
+a fight, only these moves work. The miracles of your Worship Sites do
+not.
 
 These settings are in bwvr.ini and in the debug window. Each one is on
 with 1 and off with 0: fight_far (the attack from a distance),
 fight_move (you can move in a fight), fight_near (the fight starts
-when you are near) and gesture_sheet_fight (the gestures of the fight
-on the sheet). Set fight_grip=0 to turn off the attack at the place of
+when you are near), gesture_sheet_fight (the gestures of the fight on
+the sheet) and spell_book_fight (the moves of the fight in the spell
+book). Set fight_grip=0 to turn off the attack at the place of
 your hand. Set fight_mark_depth=0 to show the stars as the plain game
 does: half way between your eyes and the Creature.
 

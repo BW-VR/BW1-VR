@@ -77,6 +77,8 @@ bool HandDirectRecordTarget(void* object, const float position[3]);
 bool HandDirectSeenFrom(const float eye[3], float units, const float at[3],
                         float radius);
 bool TabletopGodOwnsView();
+// spell_book.cpp: the pointing hand is on the open book of the fight.
+bool SpellBookOnFightPage();
 void ControllersGesturePulse(float amplitude, float seconds);
 // controllers.cpp: the ray of the aim, and whether the hand may aim now.
 bool ControllersFarRay(float origin[3], float direction[3], float* units,
@@ -168,6 +170,24 @@ const int kInfoMagic = 0x124;
 const int kInfoFight = 0x18C;         // not 0: a Creature casts it in a fight
 const int kCreatureMind = 0x164;
 const int kMindKnows = 0x1A9FC;       // CreatureActionsKnownAbout
+const int kMindFoe = 0x1BE8;          // the other Creature of the fight
+// The line between the Creatures, as fn_005CFDE0 and fn_005D3DD0 test it.
+// fn_004813D0, thiscall on an LH3DCreature, no argument: the place of its
+// body. fn_00865020, thiscall on a result of 0x28 bytes (the mesh, its bones,
+// a place, a direction, 0, 0, 0, 0), ret 0x20: 1 for a hit.
+const uintptr_t kBodyPlace = 0x004813D0;
+const uint8_t kBodyPlaceBytes[4] = {0x56, 0x8B, 0xF1, 0xE8};
+const uintptr_t kMeshRay = 0x00865020;
+const uintptr_t kMeshRayCall = 0x005CFF98;  // the call in fn_005CFDE0
+const uint8_t kMeshRayCallBytes[5] = {0xE8, 0x83, 0x50, 0x29, 0x00};
+const int kModelDetail = 0x98;        // LH3DCreature: the mesh in use
+const int kModelMeshes = 0xB4;
+const int kModelBones = 0x47F0;
+typedef const float*(__fastcall* BodyPlaceFn)(const void* self, void* unused);
+typedef int(__fastcall* MeshRayFn)(void* self, void* unused, const void* mesh,
+                                   const void* bones, const float* place,
+                                   const float* direction, int a, int b,
+                                   int c, int d);
 // CreatureActionsKnownAbout::KnowsAction: thiscall (int, int), ret 8.
 const uintptr_t kKnowsAction = 0x004E2890;
 const uint8_t kKnowsActionBytes[8] = {0x8B, 0x44, 0x24, 0x04,
@@ -930,7 +950,8 @@ void FightViewSelect() {
   float near_at[3];
   const bool ready =
       FightTakesPress() && fighters[0] != nullptr && fighters[1] != nullptr &&
-      ControllersAimAllowed(&why) && HandDirectHandEmpty() &&
+      !SpellBookOnFightPage() && ControllersAimAllowed(&why) &&
+      HandDirectHandEmpty() &&
       !FarGrabLocked() &&
       HandDirectRealPoint(t.hand) &&
       ControllersFarRay(t.origin, t.direction, &t.units, eye);
@@ -1106,6 +1127,47 @@ int GesturesOf(const void* own, int* special, int seeds[], int gestures[],
 int FightViewGestures(int* special, int seeds[], int gestures[], int most) {
   return GesturesOf(g_was_fight ? OwnCreature() : nullptr, special, seeds,
                     gestures, most);
+}
+
+bool FightViewOwnFight(bool* full) {
+  *full = false;
+  if (!g_was_fight) return false;
+  const void* own = OwnCreature();
+  const uint8_t* model = Model(own);
+  const uint8_t* mind =
+      model != nullptr ? Read<const uint8_t*>(own, kCreatureMind) : nullptr;
+  if (mind == nullptr || IsBadReadPtr(mind + kMindFoe, sizeof(void*)) ||
+      Model(Read<void*>(mind, kMindFoe)) == nullptr) {
+    return false;
+  }
+  *full = Read<int32_t>(model, kModelQueue) >= kMaxQueue;
+  return true;
+}
+
+bool FightViewLineFree() {
+  static const bool known =
+      SameBytes(kBodyPlace, kBodyPlaceBytes, sizeof(kBodyPlaceBytes)) &&
+      SameBytes(kMeshRayCall, kMeshRayCallBytes, sizeof(kMeshRayCallBytes));
+  bool full = false;
+  // With other code there is no answer here, and the game makes the test.
+  if (!known) return true;
+  if (!FightViewOwnFight(&full)) return false;
+  const void* own = OwnCreature();
+  const uint8_t* foe =
+      Model(Read<void*>(Read<const uint8_t*>(own, kCreatureMind), kMindFoe));
+  const int detail = Read<int32_t>(foe, kModelDetail);
+  if (detail < 0 || detail > 7) return true;
+  const BodyPlaceFn body = reinterpret_cast<BodyPlaceFn>(kBodyPlace);
+  float from[3], direction[3];
+  // The place is in a buffer of the game, so each one is copied.
+  const float* at = body(Model(own), nullptr);
+  for (int i = 0; i < 3; ++i) from[i] = at[i];
+  at = body(foe, nullptr);
+  for (int i = 0; i < 3; ++i) direction[i] = at[i] - from[i];
+  uint8_t result[0x40] = {};
+  return reinterpret_cast<MeshRayFn>(kMeshRay)(
+             result, nullptr, Read<void*>(foe, kModelMeshes + 4 * detail),
+             Read<void*>(foe, kModelBones), from, direction, 0, 0, 0, 0) != 0;
 }
 
 // One line in each report window with a press in a fight.

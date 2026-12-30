@@ -43,9 +43,14 @@
 //
 // At the release the mod logs the path and the templates it fits, and clears
 // the ring, so that an old path cannot match later.
+//
+// A MOVE WITH NO DRAWING (GestureAirForce). A press on the book of a fight
+// (spell_book_fight=1) gives the game one match of a gesture type. Only the
+// step of the fight (fn_005CFDE0) gets it (fight_math.h, Force).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <intrin.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -55,15 +60,20 @@
 #include "circle_aim_math.h"
 #include "controller_math.h"
 #include "controllers.h"
+#include "fight_math.h"
+#include "fight_view.h"
 #include "haptics.h"
 
 extern void ModLog(const char* format, ...);
 
 // controllers.cpp
+uint64_t ControllersFrameCount();
 bool ControllersGestureInput(GestureInput* out);
 bool ControllersOwnPointer();
 void ControllersGesturePulse(float amplitude, float seconds);
 int ControllersGestureSizeCm();
+
+bool GestureAirCanForce();
 
 namespace {
 
@@ -638,14 +648,76 @@ void Step(uint8_t* face) {
   }
 }
 
+// The match that a press on the book of a fight asks for.
+fight_math::Force g_force = {};
+const char* g_force_why = "";
+// fn_005CF220 calls the match, and fn_005CFDE0 calls fn_005CF220 at two
+// places: for the special move and for a miracle. The return addresses.
+const uintptr_t kMatchReturn = 0x005CF25A;
+const uintptr_t kFightSpecialReturn = 0x005CFE7E;
+const uintptr_t kFightMiracleReturn = 0x005CFED5;
+
+double Seconds() { return GetTickCount64() * 0.001; }
+
 void __fastcall h_PowerUpSystem(void* face, void* unused) {
   Step(static_cast<uint8_t*>(face));
   o_PowerUpSystem(face, unused);
+  if (g_force.state == fight_math::kForceNone || face != Interface()) return;
+  fight_math::ForceStep(
+      &g_force,
+      *reinterpret_cast<const float*>(static_cast<const uint8_t*>(face) +
+                                      kFaceCooldown) > 0.0f,
+      Seconds());
+}
+
+// The result of a match, as the game fills it (fn_0057A050): the type, and
+// the first template of that type.
+void FillResult(const uint8_t* list, int type, uint8_t* result) {
+  const uint8_t* templates =
+      *reinterpret_cast<const uint8_t* const*>(list + kListTemplates);
+  const int count = *reinterpret_cast<const int32_t*>(list + kListCount);
+  int index = 0;
+  while (index < count &&
+         templates[index * kTemplateSize + kTemplateType] != type) {
+    ++index;
+  }
+  result[0] = static_cast<uint8_t>(type);
+  *reinterpret_cast<int32_t*>(result + 4) = 0;
+  result[8] = 0;
+  result[9] = 0;
+  result[kResultTemplate] = static_cast<uint8_t>(index < count ? index : 0);
+}
+
+// stack is the place of the return address of the match: the 3 arguments
+// come after it, and then the return address of fn_005CF220.
+bool ForceMatch(const uintptr_t* stack, const void* list, uint32_t type,
+                uint8_t* result) {
+  if (g_force.state != fight_math::kForceWaits || result == nullptr ||
+      stack[0] != kMatchReturn) {
+    return false;
+  }
+  const bool fight = stack[4] == kFightSpecialReturn ||
+                     stack[4] == kFightMiracleReturn;
+  if (!fight_math::ForceAsked(g_force, static_cast<int>(type), fight,
+                              Seconds()) ||
+      !fight_math::ForceGive(&g_force, FightViewLineFree())) {
+    return false;
+  }
+  FillResult(static_cast<const uint8_t*>(list), static_cast<int>(type),
+             result);
+  ModLog("gesture      : the game gets the match of a %s with no drawing, for "
+         "%s, frame %llu", TypeName(static_cast<int>(type)), g_force_why,
+         ControllersFrameCount());
+  return true;
 }
 
 // Every match the game asks for. Logs the ones of a draw.
 int __fastcall h_MatchType(void* list, void* unused, uint32_t type,
                            void* path, uint8_t* result) {
+  if (ForceMatch(static_cast<const uintptr_t*>(_AddressOfReturnAddress()),
+                 list, type, result)) {
+    return 1;
+  }
   const int matched = o_MatchType(list, unused, type, path, result);
   if (!g_active && g_after <= 0) return matched;
   if (type < 32) g_tested |= 1u << type;
@@ -694,6 +766,20 @@ void GestureAirInstall() {
   Hook(kMatchType, reinterpret_cast<void*>(&h_MatchType),
        reinterpret_cast<void**>(&o_MatchType), "the gesture match fn_00579F10");
 }
+
+// The game gets one match of the gesture `type` in the step of a fight, with
+// no drawing, within fight_math::kForceSeconds. type 0 stops a match that waits.
+// False when the hook of the match is not there.
+bool GestureAirForce(int type, const char* why) {
+  if (!GestureAirCanForce()) return false;
+  g_force_why = why;
+  fight_math::ForceStart(&g_force, type, Seconds());
+  return true;
+}
+
+bool GestureAirCanForce() { return g_installed && o_MatchType != nullptr; }
+
+const fight_math::Force& GestureAirForceNow() { return g_force; }
 
 // Once a report window.
 void GestureAirReport() {

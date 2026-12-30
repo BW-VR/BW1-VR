@@ -1274,6 +1274,82 @@ the card of the hand that does not point has "[X] Spells" (or "[A] Spells"
 when the left hand points) while a press of that button can open it. While
 the book is open, these lines do not show.
 
+### The book of a fight (`spell_book_fight=1`)
+
+In a fight of Creatures the game takes no miracle of a Worship Site. It asks
+for the gestures of the moves of your Creature (`creature.md`, section 6.10).
+So while the fight mode is on and your Creature has a foe, the same book has
+the moves of the fight.
+
+**The list.** The special move is the first item, and then each miracle that
+your Creature knows. The list is `FightViewGestures`, the one of the sheet
+over the palm. The game takes the first move with a gesture, so a second
+move with the same gesture is not in the book
+(`spell_book_math::MovesOfFight`). The title is "Moves of the fight". A
+miracle has its orb and its name. The special move has no orb: its socket has
+an amber fill with the white picture of its gesture, as each miracle has with
+`spell_book_orbs=0`. When the queue of your Creature has 12 moves, all items
+are dim, with the reason "Your Creature has moves to do first".
+
+**One press sends a move.** The pointing hand goes to an item, and the grip
+or the trigger closes. There is no pull. The book closes at the press,
+because the hand must aim at a Creature again for the next attack or block.
+
+**No press on the page reaches the game.** Each press that the game gets in a
+fight is an attack, a block or a walk of your Creature. So the book holds a
+press of the grip and of the trigger until that button opens, also between
+two items: on the page with 2 cm round it, to 9 cm in front of it and behind
+it (`OnPage`). After a press on a move the book holds a press of the other
+button for 0.3 s more, for a hand that closes both. While the hand is on the
+page, the aim has no Creature as its target. A press beside the page is the
+attack or the block, as with no book.
+
+**The move goes the way of the game.** The press gives the game one match of
+the gesture type of the move, with no drawing (`GestureAirForce`,
+`gesture_air.cpp`). The hook of the match (`fn_00579F10`) gives it only to the
+step of the fight (`fn_005CFDE0`), by the return address of its caller, and
+fills the result as the game does. The game then makes its tests, puts the
+move in the queue and sends its own packet: 0x22 for the special move, 0x5A
+for a miracle. The match starts the pause of the gestures
+(`GInterface+0x378`), and that is the proof for the book that the game took
+it.
+
+The game asks only while the action of the interface is 0x10, the left button
+is up and the queue has room. So the match waits for 1 s
+(`fight_math::Force`). It also waits for a free line between the two Creatures
+(`FightViewLineFree`, the ray of `fn_005CFDE0`). The game takes the gesture of
+the special move before it tests that line, and with no free line it sends
+nothing.
+
+**A move that the game does not take.** After 1 s the pointing hand gets the
+pulse `refused`, and the card says why for 4 s: "Your Creature has moves to
+do first", "It cannot hit the other Creature now" (no free line), or "The game
+did not take it. Try again".
+
+**The start and the end of a fight** close the book, so its list never
+changes under the hand. The sheet over the palm does not show while the book
+is open. `debug_all_book` has no effect in a fight. When the hook of the match
+is not there (`gesture_button=0`), the book has the miracles of the Worship
+Sites in a fight too.
+
+With `spell_book_fight=0` the book in a fight has the miracles of the Worship
+Sites. A take from it asks a Worship Site for a miracle for the Hand, and
+your Creature gets no move. The grip away from an item and the trigger go to
+the game as an attack, a block or a walk.
+
+Lines to read:
+
+```
+spell book   : the book opens over the left hand, at ... 6 moves of the fight: Special move, Fireball, ...
+spell book   : fight: a press of the right button (the grip) on Special move (gesture type N). The book asks the game for the move, frame F
+gesture      : the game gets the match of a S shape with no drawing, for a press on the book, frame F
+spell book   : fight: the game took Special move, 1 frames after the press, frame F
+fight view   : the queue got a move outside of a press on a Creature (a gesture, a move to the land, or the Creature by itself). It has 1 moves, frame F
+```
+
+`creature_recipe.ps1 -Kind fightbook` makes these presses in a test fight
+(`creature.md`, section 6.6).
+
 ### The book on the palm (`spell_book_palm=0`)
 
 With `spell_book_palm=1` the book also opens when the palm of the hand that
@@ -2079,6 +2155,7 @@ so the plain game has no flat band.
 | `miracle_keep_deg` | the cone and 4 | The target of the last frame stays to this angle |
 | `miracle_max_m` | 4 | The most distance of a target in the aim, in m of the room. 0 is no limit |
 | `spell_book` | 1 | 0: the first face button of the hand that does not point has no job, and no book opens |
+| `spell_book_fight` | 1 | 1: in a fight of Creatures the book has the special move and the miracles that your Creature knows, and one press of the grip or of the trigger sends a move ("The book of a fight"). 0: the book has the miracles of the Worship Sites in a fight too. The switch "Fight book" of the debug page (group Miracles) |
 | `spell_book_pull_cm` | 20 | The pull that takes a miracle out of the book, in cm of hand motion, 3 to 30. 0: the grip takes the miracle at once |
 | `spell_book_ring` | 1 | 1: a book of 1 to 6 miracles has them on a ring, and a page of the book of all miracles is a ring of 6 with the seals "Back" and "Next" in its middle. 0: rows and columns, and the seals in a third row |
 | `spell_book_ring_order` | 1 | 1: the miracles of a ring are in the reading order, and a page with two families of three has one family down each side ("The pages"). 0: the first at the upper left and the next ones clockwise. The switch "Ring order" of the debug page (group Miracles) |
@@ -2111,7 +2188,8 @@ a short pulse for 0.
 changes `debug_all_book`, "Unlock all" changes `debug_all_miracles`,
 "Spawn orbs" puts the orbs of all miracles on
 the land (it has no key, and its value is "all out" while each of these
-orbs is on the land), "Spell book" changes `spell_book`, "Book orbs"
+orbs is on the land), "Spell book" changes `spell_book`, "Fight book"
+changes `spell_book_fight` (miracles or moves), "Book orbs"
 changes `spell_book_orbs`, "Book point" changes `spell_book_point`, "Book
 pull" changes `spell_book_pull_cm` between
 0 and its value in `bwvr.ini` (10 when that is 0), "Book bubble" changes
@@ -2333,7 +2411,9 @@ The math test (`spell_book_checks.h`) covers the layout of the book for 0 to
 head, the pick with its two limits, the open and the close, the grip that
 the book holds, and the pull: the share of the pull, the place of the
 bubble, the buzz, the spring back, and the hole of the game's bubble in the
-page.
+page. For the book of a fight it covers the list of the moves, the edge of
+the page, the presses that the book holds, and the close at the start and the
+end of a fight. `fight_checks.h` covers the match that waits for the game.
 
 The spell book has a recipe: `village_run.ps1 -Kind book` (the test save
 `temple`, a Worship Site with Water, Food and Heal, 20000 chants). It opens

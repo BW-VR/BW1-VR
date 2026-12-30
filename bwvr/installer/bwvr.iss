@@ -138,7 +138,7 @@ Name: "{app}\dxwrapper"
 [InstallDelete]
 ; The model folder is the mod's own. An install puts in a new copy, so a model
 ; that this version does not ship does not stay.
-Type: filesandordirs; Name: "{app}wvr-controllers"
+Type: filesandordirs; Name: "{app}\bwvr-controllers"
 
 [Files]
 ; The mod. BeforeInstall saves a ddraw.dll that belongs to the player, and
@@ -831,7 +831,7 @@ var
   NowW, NowH: Cardinal;
   Names: TArrayOfString;
 begin
-  Ini := ExpandConstant('{app}wvr.ini');
+  Ini := ExpandConstant('{app}\bwvr.ini');
   if not FileExists(Ini) then Exit;
   if GetIniInt('game_before', 'saved', 0, 0, 0, Ini) = 0 then Exit;
 

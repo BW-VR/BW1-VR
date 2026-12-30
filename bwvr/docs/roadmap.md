@@ -804,8 +804,10 @@ game as it is.
       a list of their own.
     - A press on the bells of Land 4 and on the singing stones of Land 1
       (`script_click`, `village.md`, "An object that only a script
-      watches"). The recipes `scriptclick` and `farscript` use a house. The
-      stones and the bells need a recipe and a test save.
+      watches"). The recipes `bell` and `farbell` make a real bell in the
+      test save, and they did not run yet. The recipes `scriptclick` and
+      `farscript` use a house. The quest of the bells needs a saved game of
+      Land 4 of the player, and the stones need a recipe and a test save.
     - The grip on the Creature at 12 to 15 cm: `creature_recipe.ps1 -Kind
       wide` has grips at 9.7 and 11.1 cm only (the steps `slap` and the
       pull). Needs a step to that distance.

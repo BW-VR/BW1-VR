@@ -629,16 +629,72 @@ inline void OneTargetChecks() {
     }
     // AN OBJECT THAT ONLY A SCRIPT WATCHES (script_click).
     {
-      Check(ScriptPress(true, true, true, true),
+      Check(ScriptPress(true, true, false, true, kScriptAll) &&
+                ScriptPress(true, true, false, true, kScriptTaps),
             "an object with the flag and a valid tap takes a click for the "
             "scripts", 1, 1);
-      Check(!ScriptPress(false, true, true, true) &&
-                !ScriptPress(true, false, true, true) &&
-                !ScriptPress(true, true, false, true),
-            "not while it is not available, with no valid tap, or with no "
-            "flag", 0, 0);
-      Check(!ScriptPress(true, true, true, false),
+      Check(ScriptPress(true, false, true, true, kScriptAll),
+            "a bell of a quest has the flag and no valid tap, and its class "
+            "has a valid take: it takes a click", 1, 1);
+      Check(!ScriptPress(true, false, true, true, kScriptTaps),
+            "script_click=2: a bell of a quest is no target", 0, 0);
+      Check(!ScriptPress(false, true, true, true, kScriptAll) &&
+                !ScriptPress(true, false, false, true, kScriptAll) &&
+                !ScriptPress(true, true, true, false, kScriptAll),
+            "not while it is not available, with no valid tap and no valid "
+            "take, or with no flag", 0, 0);
+      Check(!ScriptPress(true, true, true, true, kScriptOff) &&
+                !ScriptPress(true, true, true, true, 3),
             "script_click=0: it is no target", 0, 0);
+      // WHY IT IS NO TARGET: a bell on the land, and one fact at a time.
+      {
+        ScriptFacts f = {};
+        f.offered = f.available = f.take_valid = true;
+        f.mode = kScriptAll;
+        f.aim_on = f.in_cone = f.in_range = true;
+        Check(WhyNoScriptPress(f) == kScriptNotSeen,
+              "a bell in the cone with no reason left: the land hides it",
+              WhyNoScriptPress(f), kScriptNotSeen);
+        ScriptFacts g = f;
+        g.offered = false;
+        Check(WhyNoScriptPress(g) == kScriptNotOffered,
+              "the pick did not offer it", 0, 0);
+        g = f;
+        g.take_valid = false;
+        Check(WhyNoScriptPress(g) == kScriptNoPress,
+              "a class with no valid tap and no valid take", 0, 0);
+        g = f;
+        g.mode = kScriptTaps;
+        Check(WhyNoScriptPress(g) == kScriptTapsOnly,
+              "script_click=2 needs a valid tap", 0, 0);
+        g.mode = kScriptOff;
+        Check(WhyNoScriptPress(g) == kScriptKeyOff, "script_click=0", 0, 0);
+        g = f;
+        g.in_reach = true;
+        Check(WhyNoScriptPress(g) == kScriptInReach,
+              "in the reach with no other target", 0, 0);
+        g.other_choice = true;
+        Check(WhyNoScriptPress(g) == kScriptOtherChoice,
+              "in the reach, and a different object wins", 0, 0);
+        g.in_reach = false;
+        Check(WhyNoScriptPress(g) == kScriptAimBlocked,
+              "out of the reach, and the Hand has a target", 0, 0);
+        g = f;
+        g.too_near = true;
+        g.in_cone = false;
+        Check(WhyNoScriptPress(g) == kScriptBetween,
+              "between the reach of the Hand and the aim", 0, 0);
+        g.too_near = false;
+        Check(WhyNoScriptPress(g) == kScriptOutOfCone, "out of the cone", 0,
+              0);
+        g = f;
+        g.other_aim = true;
+        Check(WhyNoScriptPress(g) == kScriptOtherAim,
+              "the aim has a different target", 0, 0);
+        g.aim_target = true;
+        Check(WhyNoScriptPress(g) == kScriptIsAimTarget,
+              "it is the target of the aim", 0, 0);
+      }
       const Target bell_in = {{0.0f, 5.0f}, kTap, 6.0f, false, true,
                               false,        false, true};
       Target bell_near = {{2.0f, 7.0f}, kTap, 6.0f, false, true,

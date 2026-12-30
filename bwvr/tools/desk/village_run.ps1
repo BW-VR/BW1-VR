@@ -45,7 +45,8 @@
 # throwlive, throwhouse, throwhouselow, throwpile, probe, workshop, site, build, scaffold,
 # turn, fartake, fartotem, choice, look, book, bookhand, bookcross, unlock, allbook, bookring, orbsave, controls, rayover, walk, wall,
 # housestop, headhouse, pinch, small,
-# aimsign, aimmiracle, aimpast, tglow, tooltip, scriptclick, farscript) have a comment at their steps
+# aimsign, aimmiracle, aimpast, tglow, tooltip, scriptclick, farscript,
+# bell, farbell) have a comment at their steps
 # below.
 param(
     [Parameter(Mandatory = $true)][string]$Name,
@@ -610,6 +611,45 @@ if ($Kind -eq 'totem') {
                  'shot@1110+1 aimfar@1180+1 grip@1210+30 shot@1300+1'
     }
     $keys = "fake_head_pitch=-25;$keys;test_script_lock=1;far_test_script=1;seek_go=1810.8,2680.1"
+} elseif ($Kind -in 'bell', 'farbell') {
+    # A press on a bell of a quest (bwvr/docs/village.md, "An object that only
+    # a script watches"). The God view goes before a house of the test save
+    # "temple". The word "seek" (the place "bell") makes the game create the
+    # bell of the quest of Land 4 on open land, in the memory of the game only
+    # (test_script_lock=3). A watcher of the mod reads the clicked object on
+    # each game turn, as the script of the quest does, and takes it away. The
+    # lines "the watcher of the test got click" count the clicks.
+    #
+    # bell: the next "seek" (the place "locked") puts the Hand's point in the
+    # bell. The grip closes for 24 frames, two times, and then the trigger
+    # closes: 2 clicks. farbell: the hand goes to the height of the head, the
+    # word "aimfar" aims at the bell, and the grip closes for 30 frames, two
+    # times: 2 clicks.
+    #
+    # -Set "script_click=2" and -Set "script_click=0" make the bell no target:
+    # 0 clicks, and the lines "the grip closed" say why.
+    # -Set "far_test_influence=2" puts each land point outside the influence:
+    # the clicks must stay. Give it -Set "backend=dxwrapper\ddraw.dll" for eye
+    # pictures of the halo.
+    if ($Census -eq '') { $Census = '890' }
+    if ($Seconds -eq 0) { $Seconds = 60 }
+    if ($Kind -eq 'bell') {
+        if ($Plan -eq '') { $Plan = 'gostore,go,bell,locked' }
+        if ($Steps -eq '') {
+            $Steps = $pre + 'seek@920+1 seek@960+1 point@1000+1 seek@1040+1 shot@1070+1 seek@1090+1 shot@1120+1 ' +
+                     'grip@1150+24 shot@1160+1 grip@1250+24 shot@1260+1 trigger@1340+6 shot@1400+1'
+        }
+        $keys = "$keys;far_grab=0"
+    } else {
+        if ($Plan -eq '') { $Plan = 'gostore,go,bell' }
+        $points = '0,-30,60 0,0,45'
+        if ($Steps -eq '') {
+            $Steps = $pre + 'seek@920+1 seek@960+1 seek@1000+1 point@1040+1 aimfar@1080+1 aimfar@1100+1 shot@1130+1 ' +
+                     'grip@1140+30 shot@1150+1 aimfar@1220+1 grip@1250+30 shot@1340+1'
+        }
+        $keys = "$keys;far_test_script=1"
+    }
+    $keys = "fake_head_pitch=-25;$keys;test_script_lock=3;seek_go=1810.8,2680.1"
 } elseif ($Kind -eq 'throwpile') {
     # Wood thrown into the pile of the Village Store. The grip takes wood
     # from the pile and opens (the bundle stays in the Hand), as in -Kind
@@ -1113,7 +1153,7 @@ if ($Kind -eq 'book') {
     $pattern = '^spell book   :|^book bubble  :|^village      : (test key|the pool|the miracle icon)|^miracle      : (?!miracle_).*(active in the Hand|left the Hand|takes)|' +
                '^controllers  : (the fake x|the word book|the first face button)|^haptics      : (cast|refused)|^hand         : state'
 }
-if ($Kind -in 'scriptclick', 'farscript') {
+if ($Kind -in 'scriptclick', 'farscript', 'bell', 'farbell') {
     $pattern = '^script click :|^hand press   : the grip|^hand pick    : (seek (plan|census)|the target is|no target)|^far grab    : (target|aimfar|the grip|the press|off|on again)'
 }
 # The hint cards of this hand go in the list: the left hand for the page

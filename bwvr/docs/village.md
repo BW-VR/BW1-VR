@@ -297,14 +297,35 @@ desktop run can prove are in `roadmap.md`, R12.
   the clicked object again. With no object in the record it takes the clicked
   object away and records the land point.
 
+**Two ways to a click.** An object with a valid tap gets its click at the
+press. An object with no valid tap gets it only at the release
+(`fn_005D3700`): the press goes past the branch of the tap to `0x005D153F` and
+starts a press on the land (`FUN_005D3D10`). With the leash on the Hand the
+press goes to `0x005D1740` and `fn_005D3930`, so that press is a click too,
+and it ties the leash to the object.
+
+**The bells are of the second kind.** `CREATE` with the type 34 makes a
+`PuzzleTotem` (vtable `0x008EDB84`, `0x006DA550` from `0x006F187C`).
+`PuzzleTotem::InterfaceValidToTap` (`0x006DA5F0`) gives 1 only when the
+maximum height (`+0xE4`) is -1. A bell has 100 there, and the script sets
+only the height (`+0xE8`, `0x006DA6D0`). So a bell has no valid tap.
+`PuzzleTotem::ValidForLockedSelectProcess` (slot `0x6CC`, `0x006DA5D0`) gives
+1, and the flag stops the take. That slot can give 1 for seven classes only:
+`PuzzleTotem`, `Totem`, `TotemStatue`, `Field`, `FishFarm`, a pile and the
+Creature.
+
+A click is for 15 seconds, or until a script takes it away
+(`CLEAR_CLICKED_OBJECT`, `GScript::ClearClickedObject` `0x0070B0E0`).
+
 **Which objects have the flag.** Three things set it: `GScript::SetPickupable`,
-the puzzle game (its objects have no tap that is valid), and the load of a
-saved game. No object of a map has it by itself. These objects of
-`challenge.chl` have the flag and a class that takes a tap:
+the puzzle game (its objects that move have no valid tap and no valid take),
+and the load of a saved game. No object of a map has it by itself. These
+objects of `challenge.chl` have the flag and a class that takes a tap or a
+take:
 
 | Object | Class | The script that waits |
 | --- | --- | --- |
-| The five bell towers of `Land4Puzzle`, Land 4 | `Totem` | `SeeWhichTowerClickedOn` |
+| The five bell towers of `Land4Puzzle`, Land 4 | `PuzzleTotem`, with no valid tap | `SeeWhichTowerClickedOn` |
 | The singing stones of Land 1 | `Rock` | `CheckSingingCircleClicked`, also while the challenge does not run |
 | The singing stones of Land 2 | `Rock` | `CheckForTap`, also while the challenge does not run |
 | The house of the lesson of the leash, and a rock of the sculptor for a time | `Abode`, `Rock` | None |
@@ -312,14 +333,23 @@ saved game. No object of a map has it by itself. These objects of
 ### What the mod does
 
 **The target.** `near_math::ScriptPress` says yes for an object that is
-available (slot `0x190`), that has a valid tap and that has the flag. Such an
-object is a target of the kind tap: the same glow, the same halo, the same
-pulse and the word "Activate" on the hint card. The rule asks for no script,
-because nearly each object with the flag and a valid tap is the instrument of
-a script. It needs `near_rule=2`.
+available (slot `0x190`), that has a valid tap or a valid take (slot `0x6CC`)
+and that has the flag. Such an object is a target of the kind tap: the same
+glow, the same halo, the same pulse and the word "Activate" on the hint card.
+The rule asks for no script, because nearly each object with the flag and one
+of the two is the instrument of a script. It needs `near_rule=2`.
 
-**The press** goes the game's own way through `FUN_005D1330`. The mod sends no
-click and no tap of its own.
+**The press** on an object with a valid tap goes the game's own way through
+`FUN_005D1330`. For an object with no valid tap, a bell, the mod calls the
+click of the game at the press (`fn_005D3930`, the function that `scroll_click`
+uses), and `FUN_005D1330` does not run for that press. The function records the
+click and sends no tap. So the click does not depend on the place of the hand
+at the release.
+
+**The leash.** An object that holds the tied leash is no target of the grip
+(`grip_skips_tied=1`). With `script_click=1`, an object that only a script
+watches is an exception. A click with the leash on the Hand ties the leash to
+it, as in the plain game, and the tune of the bells needs the same bell again.
 
 **The order.** Each object in the reach that the Hand can hold comes before
 such an object. When the Hand's point is not in it, it comes last, as a
@@ -340,7 +370,7 @@ other release goes to the game.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `script_click` | 1 | 1: an object that only a script watches is a target of the grip and of the far touch. 0: it is no target. The switch "Script click" of the debug page changes it in play |
+| `script_click` | 1 | 1: an object that only a script watches is a target of the grip and of the far touch. 2: only when its tap is valid, so a bell is no target. 0: it is no target. The switch "Script click" of the debug page changes it in play |
 
 ### The log, the tests and the limits
 
@@ -348,16 +378,30 @@ other release goes to the game.
   object, and for its release: the object, its class, the clicked object at
   `GInterface+0x45C` and the game turn of the click. Each report window has
   the count of the presses and of the releases that were left out.
-- The math test covers `ScriptPress`, `ScriptOut`, `ClickGuard` and the place
-  of such an object in the order.
+- A line `script click : the grip closed` (or `the trigger closed`) comes when
+  an object with the flag is within 1 m of the room of the Hand's point or in
+  the cone of the aim, and the press does not click it. The line has the reason
+  (`near_math::WhyNoScriptPress`), the class, the gap in cm, the way of the
+  offer to the pick, the body, the facts of the press, the influence, the
+  target of the Hand and the target of the aim. An object that the game drew
+  and that the pick did not offer gets a line too. The same answer for the
+  same object comes three times at most, and a session has 120 lines at most.
+- The math test covers `ScriptPress`, `WhyNoScriptPress`, `ScriptOut`,
+  `ClickGuard` and the place of such an object in the order.
 - The test key `test_script_lock` makes such an object in a desktop run
   (`grab.md`, "The log of the pick"). `village_run.ps1 -Kind scriptclick` is
-  the press at the Hand, and `-Kind farscript` is the far touch.
-- Not run: the bells of Land 4 and the singing stones.
+  the press at the Hand on a house, and `-Kind farscript` is the far touch.
+  `-Kind bell` and `-Kind farbell` are the same two on a real bell
+  (`test_script_lock=3`). A watcher of the mod reads the clicked object on each
+  game turn and takes it away, as the script of the bells does.
+- Not run: `-Kind bell`, `-Kind farbell`, the quest of the bells in Land 4 and
+  the singing stones.
+- Known limit: a bell that the Hand's point is not in gives way to a target of
+  the aim, as each object that only a script watches.
 - Known limit: the release of `fn_005D3700` also counts for an object with no
-  valid tap. Some scripts wait for a click on such an object, for example the
-  Pied Piper and the hidden phone boxes. The mod gives these objects no
-  target, so a grip does not click them.
+  valid tap and no valid take. Some scripts wait for a click on such an
+  object, for example the Pied Piper and the hidden phone boxes. The mod gives
+  these objects no target, so a grip does not click them.
 
 ## The village with the real hand
 

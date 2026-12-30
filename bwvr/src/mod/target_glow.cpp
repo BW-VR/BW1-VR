@@ -63,6 +63,8 @@ int StereoPassEye();
 uint64_t ControllersFrameCount();
 uint64_t ControllersTestFrame(uint64_t key_frame, uint64_t frame);
 void ControllersGesturePulse(float amplitude, float seconds);
+// hand_direct.cpp: the game draws a mesh of an object.
+void HandDirectDrawn(void* object, const void* model);
 // This file: the switch of the test key (below the namespace).
 void TargetGlowChange(const char* by);
 
@@ -289,6 +291,7 @@ int Write(int index, void* model) {
 int g_call = -1;
 
 uintptr_t __fastcall h_AddForDrawing(void* model, void* object) {
+  if (object != nullptr && model != nullptr) HandDirectDrawn(object, model);
   if (g_live == 0 || object == nullptr || model == nullptr) {
     return o_AddForDrawing(model, object);
   }

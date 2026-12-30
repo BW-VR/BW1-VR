@@ -376,16 +376,117 @@ inline int ScrollPress(bool taps, bool drawn, bool click_on) {
 // A PRESS THAT ONLY A SCRIPT WATCHES (script_click). A script can make an
 // object that the Hand cannot pick up (SET_ID_PICKUPABLE 0) and then wait for
 // a click on it: the bells of a quest, the stones that sing. The game does
-// not tap such an object, but it records the click for the scripts. Its press
-// tests only that the object is available and that a tap is valid for its
-// class.
+// not tap such an object, but it records the click for the scripts.
 //
-// available: slot 0x190. tap_valid: InterfaceValidToTap gives 1. locked: slot
-// 0x180 gives 1, so no tap follows the click. An object that is not locked
-// has a plain tap or a pick up, and it is not this case.
-inline bool ScriptPress(bool available, bool tap_valid, bool locked,
-                        bool key_on) {
-  return key_on && locked && available && tap_valid;
+// Two ways lead to the click. The press of an object with a valid tap records
+// it. The release records the object of the pick record with no test of its
+// class. The bells of a quest (PuzzleTotem) have no valid tap, so only the
+// release counts for them. Their class says that a take can start from them,
+// and the flag stops the take.
+//
+// available: slot 0x190. tap_valid: InterfaceValidToTap gives 1. take_valid:
+// ValidForLockedSelectProcess gives 1. locked: slot 0x180 gives 1, so no tap
+// and no take follows the click. An object that is not locked has a plain tap
+// or a take, and it is not this case. mode: the value of script_click.
+enum ScriptClickMode {
+  kScriptOff = 0,   // no such object is a target
+  kScriptAll = 1,   // an object with a valid tap or a valid take
+  kScriptTaps = 2   // only an object with a valid tap
+};
+
+inline bool ScriptPress(bool available, bool tap_valid, bool take_valid,
+                        bool locked, int mode) {
+  if (mode != kScriptAll && mode != kScriptTaps) return false;
+  return locked && available &&
+         (tap_valid || (mode == kScriptAll && take_valid));
+}
+
+// WHY AN OBJECT WITH THE FLAG IS NO TARGET, for the log of a press with no
+// target. The first reason in the order of the tests of the mod.
+struct ScriptFacts {
+  bool target;        // it is the target of the Hand
+  bool aim_target;    // it is the target of the aim
+  bool offered;       // the draw gave it to the list of the candidates
+  bool available;     // slot 0x190
+  bool tap_valid;     // slot 0x740
+  bool take_valid;    // slot 0x6CC
+  int mode;           // script_click, or kScriptOff with near_rule below 2
+  bool tied;          // it holds the tied leash, and that makes it no target
+  bool hand_full;     // the Hand holds an object
+  bool in_reach;      // the gap is in the reach of the pick
+  bool other_choice;  // the Hand has a different target
+  bool near_blocked;  // an object near the Hand turns the aim off
+  bool aim_on;        // the aim can have a target now
+  bool too_near;      // nearer than the least distance of a far target
+  bool in_cone;       // the point of the object is in the cone of the aim
+  bool in_range;      // far_grab_max_m
+  bool other_aim;     // the aim has a different target
+};
+
+enum ScriptWhy {
+  kScriptIsTarget = 0, kScriptIsAimTarget, kScriptNotOffered,
+  kScriptNotAvailable, kScriptNoPress, kScriptKeyOff, kScriptTapsOnly,
+  kScriptTied, kScriptHandFull, kScriptOtherChoice, kScriptInReach,
+  kScriptAimBlocked, kScriptAimOff, kScriptBetween, kScriptOutOfCone,
+  kScriptOutOfRange, kScriptOtherAim, kScriptNotSeen
+};
+
+inline ScriptWhy WhyNoScriptPress(const ScriptFacts& f) {
+  if (f.target) return kScriptIsTarget;
+  if (f.aim_target) return kScriptIsAimTarget;
+  if (!f.offered) return kScriptNotOffered;
+  if (!f.available) return kScriptNotAvailable;
+  if (!f.tap_valid && !f.take_valid) return kScriptNoPress;
+  if (f.mode == kScriptOff) return kScriptKeyOff;
+  if (!ScriptPress(true, f.tap_valid, f.take_valid, true, f.mode)) {
+    return kScriptTapsOnly;
+  }
+  if (f.tied) return kScriptTied;
+  if (f.hand_full) return kScriptHandFull;
+  if (f.in_reach) return f.other_choice ? kScriptOtherChoice : kScriptInReach;
+  if (f.near_blocked || f.other_choice) return kScriptAimBlocked;
+  if (!f.aim_on) return kScriptAimOff;
+  if (f.too_near) return kScriptBetween;
+  if (!f.in_cone) return kScriptOutOfCone;
+  if (!f.in_range) return kScriptOutOfRange;
+  return f.other_aim ? kScriptOtherAim : kScriptNotSeen;
+}
+
+inline const char* ScriptWhyWords(ScriptWhy why) {
+  switch (why) {
+    case kScriptIsTarget: return "It is the target of the Hand";
+    case kScriptIsAimTarget: return "It is the target of the aim";
+    case kScriptNotOffered:
+      return "The game drew it, but the pick did not offer it to the mod";
+    case kScriptNotAvailable:
+      return "The game says that it is not available";
+    case kScriptNoPress:
+      return "Its class has no valid tap and no valid take";
+    case kScriptKeyOff: return "script_click=0 or near_rule makes it no target";
+    case kScriptTapsOnly:
+      return "It has no valid tap, and script_click=2 needs one";
+    case kScriptTied: return "It holds the tied leash";
+    case kScriptHandFull: return "The Hand holds an object";
+    case kScriptOtherChoice:
+      return "It is in the reach of the Hand, and a different object wins";
+    case kScriptInReach:
+      return "It is in the reach of the Hand, and the choice did not take it";
+    case kScriptAimBlocked:
+      return "It is out of the reach of the Hand, and an object near the Hand "
+             "turns the aim off";
+    case kScriptAimOff:
+      return "It is out of the reach of the Hand, and the aim is off";
+    case kScriptBetween:
+      return "It is out of the reach of the Hand and too near for the aim";
+    case kScriptOutOfCone:
+      return "It is out of the reach of the Hand and out of the cone of the "
+             "aim";
+    case kScriptOutOfRange: return "It is out of the range of the aim";
+    case kScriptOtherAim: return "The aim has a different target";
+    default:
+      return "It is in the cone, and the aim did not take it: the land hides "
+             "it, or the aim is past its edge";
+  }
 }
 
 // ONE PRESS IS ONE CLICK. The game records a click at the press of the Action

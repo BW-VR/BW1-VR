@@ -540,6 +540,9 @@ const int kMeshTranslation = 0x38;
 const int kObjectScale = 0x44;
 const int kIsInteractable = 0x190;
 const int kIsCannotBePickedUp = 0x180;
+// The flag that slot 0x180 reads: a bit of the byte at Object+0x25.
+const int kObjectLockByte = 0x25;
+const uint8_t kObjectLockBit = 0x20;
 const int kValidForPlaceInHand = 0x6FC;
 const int kGet2DRadius = 0x64;
 // THE PICK AT THE GLOW (docs/grab.md, "One point for each interaction").
@@ -721,7 +724,29 @@ struct Candidate {
   void* object;
   float position[3];
   const uint8_t* model;  // the LH3DObject of the draw, for this frame only
+  int path;              // OfferPath: what gave it to the list, for the log
 };
+// How an object came to the list of the candidates. Each value but the last is
+// the part of h_ScreenTest that offered it to the pick.
+enum OfferPath {
+  kOfferPixel = 0,  // the pick pixel of the game was on it
+  kOfferNear = 1,   // its point is near the Hand's point
+  kOfferBody = 2,   // the ball round its box is near a hand (hand feel)
+  kOfferSolid = 3,  // the ball round its box is near a real hand or the head
+  kOfferLock = 4,   // it is the locked target of a far grab
+  kOfferCone = 5,   // its point is in the cone of the aim
+  kOfferMod = 6     // the mod put it in the list, with no pick
+};
+int g_offer_path = kOfferPixel;
+// The objects with the flag of SET_ID_PICKUPABLE 0 that the first eye pass
+// drew (HandDirectDrawn), for the log of a press (ScriptNearFrame).
+struct DrawnLocked {
+  void* object;
+  const uint8_t* model;
+};
+const int kMaxDrawnLocked = 32;
+DrawnLocked g_drawn_locked[kMaxDrawnLocked];
+int g_drawn_locked_count = 0;
 const int kMaxCandidates = 4096;
 const int kLifeCandidates = 256;
 Candidate g_candidates[kMaxCandidates];
@@ -779,13 +804,17 @@ uint64_t g_scroll_clicks = 0;
 // (ScriptClickObject). The guard makes one click of one press
 // (near_math::ClickGuard). g_click_say: the next release writes the clicked
 // object of the scripts in the log. g_test_lock: the object that the test key
-// test_script_lock locked.
-bool g_script_click = true;
+// test_script_lock locked, or the bell that it made, with its table.
+int g_script_click = near_math::kScriptAll;
 near_math::ClickGuard g_click_guard = {};
 bool g_click_say = false;
 uint64_t g_script_clicks = 0;
 uint64_t g_script_guards = 0;
 void* g_test_lock = nullptr;
+void* g_test_lock_table = nullptr;
+// The word "bell": the next step of the interface makes a bell there.
+bool g_test_bell_wait = false;
+float g_test_bell_at[3] = {0.0f, 0.0f, 0.0f};
 // The report: the most scrolls of one frame, the scrolls that only the draw
 // gave to the list, and the largest difference between the two eye passes.
 int g_scroll_most = 0;
@@ -956,6 +985,8 @@ bool ChoiceLives();
 bool KeepLiveChoice(const char* when);
 int PlanCount();
 float RoomUnits();
+void MakeTestBell();
+void WatchTestBell();
 
 // True when the object is new this frame, and then it is in the table.
 bool FirstOffer(void* object) {
@@ -3539,13 +3570,35 @@ bool ClickScroll(void* object) {
 // (fn_005D3930), and only the send of the tap stops at the flag (0x005D38EA).
 // Each scroll is out here, because ClickScroll has it.
 //
+// THE BELLS OF A QUEST are of the class PuzzleTotem (vtable 0x008EDB84).
+// PuzzleTotem::InterfaceValidToTap 0x006DA5F0 gives 1 only for a totem with no
+// maximum height (-1 at +0xE4), and a bell has 100. So the tap branch does not
+// take a press on a bell, and the game records the click at the release only
+// (h_ClickRelease). ValidForLockedSelectProcess gives 1 for a bell. Six other
+// classes can give 1 too: the Creature, a field, a fish farm, a pile, the
+// totem of a town and the statue of it. [V]
+//
 // The rule asks for no script. Only a script, a puzzle of the game and the
-// load of a saved game set the flag, and the objects of a puzzle have no tap
-// that is valid. So nearly each object with the flag and a valid tap is the
-// instrument of a script.
+// load of a saved game set the flag, and the objects of a puzzle that the
+// player moves have no valid tap and no valid take. So nearly each object with
+// the flag and one of the two is the instrument of a script.
+bool TapIsValid(void* object, void* status) {
+  return reinterpret_cast<VirtualIntArgFn>(
+             VTable(object)[kInterfaceValidToTap / 4])(object, nullptr,
+                                                       status) == 1;
+}
+
+// ValidForLockedSelectProcess with no test of the flag. The bool of some
+// classes is only in al.
+bool TakeClassValid(void* object, void* status) {
+  return (reinterpret_cast<VirtualIntArgFn>(
+              VTable(object)[kValidForTake / 4])(object, nullptr, status) &
+          0xFF) == 1;
+}
+
 bool ScriptClickObject(void* object, void* status) {
-  if (!g_script_click || !g_one_target || object == nullptr ||
-      status == nullptr) {
+  if (g_script_click == near_math::kScriptOff || !g_one_target ||
+      object == nullptr || status == nullptr) {
     return false;
   }
   const uint8_t* bytes = static_cast<const uint8_t*>(object);
@@ -3560,15 +3613,36 @@ bool ScriptClickObject(void* object, void* status) {
   return near_math::ScriptPress(
       reinterpret_cast<VirtualIntFn>(table[kIsInteractable / 4])(
           object, nullptr) != 0,
-      reinterpret_cast<VirtualIntArgFn>(table[kInterfaceValidToTap / 4])(
-          object, nullptr, status) == 1,
-      true, g_script_click);
+      TapIsValid(object, status), TakeClassValid(object, status), true,
+      g_script_click);
+}
+
+const char* ScriptClickWords() {
+  return g_script_click == near_math::kScriptOff
+             ? "An object that only a script watches is no target"
+         : g_script_click == near_math::kScriptTaps
+             ? "An object that only a script watches is a target of the grip "
+               "when its tap is valid. The bells of a quest have no valid tap, "
+               "so they are no target"
+             : "An object that only a script watches is a target of the grip, "
+               "also a bell of a quest, which has no valid tap: a script waits "
+               "for a click on it, and the Hand cannot pick it up";
+}
+
+// The object that holds the tied leash is no target of the grip
+// (grip_skips_tied=1). An object that only a script watches is an exception:
+// a click with the leash on the Hand ties the leash to it, as in the plain
+// game, and a tune of bells needs the same bell again.
+bool TiedOut(void* object, void* status) {
+  return object != nullptr && object == TiedLeashObject() &&
+         !(g_script_click == near_math::kScriptAll &&
+           ScriptClickObject(object, status));
 }
 
 int PressKind(void* object, void* status) {
   if (g_one_target && IsCreatureObject(object)) return near_math::kCreature;
   // The object that holds a tied leash is no target of the grip.
-  if (object != nullptr && object == TiedLeashObject()) return near_math::kNone;
+  if (TiedOut(object, status)) return near_math::kNone;
   // A FishFarm with fish says yes to ValidForPlaceInHand too. The press of
   // the game tests the take first, so a grip on it takes fish.
   if (FishTakeOn(g_frame) && IsFishFarm(object) && TakeValid(object, status)) {
@@ -3645,6 +3719,7 @@ int __fastcall h_SendObjectDrawCollision(void* self, void* unused,
   }
   c.object = object;
   c.model = model;
+  c.path = g_offer_path;
   const float* at = reinterpret_cast<const float*>(model + kMeshTranslation);
   for (int i = 0; i < 3; ++i) c.position[i] = at[i];
   return result;
@@ -3659,6 +3734,7 @@ int __fastcall h_SendObjectDrawCollision(void* self, void* unused,
 int __fastcall h_ScreenTest(const void* bounds, void* unused,
                             const uint8_t* object) {
   const int result = o_ScreenTest(bounds, unused, object);
+  g_offer_path = kOfferPixel;
   if ((!g_near_pick && !g_far_offer) || g_eye != 0 || result == 0 ||
       object == nullptr) {
     return result;
@@ -3674,6 +3750,7 @@ int __fastcall h_ScreenTest(const void* bounds, void* unused,
               dz = at[2] - g_target[2];
   if (g_near_pick && dx * dx + dy * dy + dz * dz <= g_near_bound_sq) {
     *under = 1;
+    g_offer_path = kOfferNear;
     ++g_near_offers;
     return result;
   }
@@ -3702,6 +3779,7 @@ int __fastcall h_ScreenTest(const void* bounds, void* unused,
       }
       if (near_one) {
         *under = 1;
+        g_offer_path = kOfferBody;
         ++g_near_offers;
         HandFeelOffered();
         return result;
@@ -3727,6 +3805,7 @@ int __fastcall h_ScreenTest(const void* bounds, void* unused,
       for (int p = 0; p < wants; ++p) {
         if (hand_feel::OfferGap(middle, radius, points[p]) <= bound[p]) {
           *under = 1;
+          g_offer_path = kOfferSolid;
           ++g_near_offers;
           ++g_solid_offers;
           return result;
@@ -3738,6 +3817,7 @@ int __fastcall h_ScreenTest(const void* bounds, void* unused,
   // cone or not, so the lock has its place while it moves.
   if (g_far_keep_model != nullptr && object == g_far_keep_model) {
     *under = 1;
+    g_offer_path = kOfferLock;
     ++g_far_keep_offers;
     return result;
   }
@@ -3757,6 +3837,7 @@ int __fastcall h_ScreenTest(const void* bounds, void* unused,
         g_far_origin, g_far_direction, at, 0.0f, hand_m);
     if (s.valid && s.te <= g_far_offer_deg) {
       *under = 1;
+      g_offer_path = kOfferCone;
       ++g_far_offers;
     }
   }
@@ -4060,18 +4141,15 @@ int HandDirectScrollDrawValue() {
   return g_installed ? (g_scroll_draw ? 1 : 0) : kDebugCannot;
 }
 
-// The debug page: script_click goes between 1 and 0.
+// The debug page: script_click goes from 1 to 2, to 0 and to 1 again.
 void HandDirectScriptClickChange(const char* by) {
-  g_script_click = !g_script_click;
-  ControllersGesturePulse(0.5f, g_script_click ? 0.30f : 0.08f);
+  g_script_click = (g_script_click + 1) % 3;
+  ControllersGesturePulse(0.5f, g_script_click != 0 ? 0.30f : 0.08f);
   ModLog("script click : %s: script_click is %d, frame %llu. %s", by,
-         g_script_click ? 1 : 0, g_frame,
-         g_script_click ? "An object that only a script watches is a target "
-                          "of the grip"
-                        : "An object that only a script watches is no target");
+         g_script_click, g_frame, ScriptClickWords());
 }
 int HandDirectScriptClickValue() {
-  return g_installed ? (g_script_click ? 1 : 0) : kDebugCannot;
+  return g_installed ? g_script_click : kDebugCannot;
 }
 
 // Ctrl and the 7 key of the number pad: a script that asks about the camera
@@ -4646,6 +4724,9 @@ void __fastcall h_InterfaceStep(void* self, void* unused) {
   bool release_bit = false;
   uint8_t* face = static_cast<uint8_t*>(self);
   if (self != nullptr && self == g_face) {
+    // The test key test_script_lock=3.
+    MakeTestBell();
+    WatchTestBell();
     // ONE TARGET: the record is the choice when the step reads it.
     AssertRecord();
     // A MIRACLE IN THE HAND: a cancel or a tap of the mod runs here, and the
@@ -5021,6 +5102,7 @@ void __fastcall h_ScrollDraw(void* self, void* unused) {
   }
   c.object = self;
   c.model = model;
+  c.path = kOfferMod;
   for (int k = 0; k < 3; ++k) c.position[k] = at[k];
   s.list = kScrollFromDraw;
 }
@@ -5935,6 +6017,7 @@ void OfferFishFarms() {
     }
     c.object = object;
     c.model = nullptr;
+    c.path = kOfferMod;
     for (int k = 0; k < 3; ++k) c.position[k] = point[k];
     ++offered;
     if (at_fish && g_fish_place_count < kMaxFishPlaces) {
@@ -6244,6 +6327,7 @@ void FarSelect() {
   if (own != nullptr && !own_offered) {
     g_far_own.object = own;
     g_far_own.model = nullptr;
+    g_far_own.path = kOfferMod;
     for (int k = 0; k < 3; ++k) g_far_own.position[k] = own_body.base[k];
   }
   g_far_own_point_te = -1.0f;
@@ -6296,7 +6380,7 @@ void FarSelect() {
     }
     // The object that holds a tied leash: the grip takes nothing from it
     // (grip_skips_tied=1).
-    if (c.object == TiedLeashObject()) {
+    if (TiedOut(c.object, status)) {
       ++g_far_tied_out;
       static void* said = nullptr;
       static int says = 0;
@@ -6633,6 +6717,144 @@ void FarSelect() {
   FarGrabSelect(out);
 }
 
+// WHY AN OBJECT OF A SCRIPT IS NO TARGET. After the choice at the Hand and the
+// choice of the aim, the frame keeps the facts of two objects with the flag of
+// SET_ID_PICKUPABLE 0: the one nearest to the Hand's point, and the one
+// nearest to the line of the aim. A press writes them in the log
+// (HandDirectScriptNear). The facts are numbers and names, so the log reads no
+// object after the frame. An object that the game drew and that the pick did
+// not offer counts too (HandDirectDrawn).
+struct ScriptNear {
+  bool valid;
+  uint64_t frame;
+  void* object;
+  char name[48];
+  int path;  // OfferPath, or -1 for an object that the pick did not offer
+  near_math::ScriptFacts facts;
+  float position[3];
+  float radius, height;  // world units
+  float gap_cm;
+  float aim_deg;         // -1 with no aim
+  float head_m;
+  bool needs_influence;
+  void* choice;
+  void* aim;
+  char choice_name[48];
+  char aim_name[48];
+};
+ScriptNear g_script_near[2];  // by the gap, and by the angle to the aim
+
+void ScriptNearFrame() {
+  g_script_near[0].valid = g_script_near[1].valid = false;
+  if (g_face == nullptr || g_hand == nullptr) return;
+  const float units = RoomUnits();
+  void* status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
+  if (!(units > 0.0f) || status == nullptr) return;
+  Candidate missed[kMaxDrawnLocked];
+  int missed_count = 0;
+  for (int i = 0; i < g_drawn_locked_count; ++i) {
+    const DrawnLocked& d = g_drawn_locked[i];
+    bool offered = false;
+    for (int j = 0; j < g_candidate_count && !offered; ++j) {
+      offered = g_candidates[j].object == d.object;
+    }
+    if (offered) continue;
+    Candidate& m = missed[missed_count++];
+    m.object = d.object;
+    m.model = d.model;
+    m.path = -1;
+    const float* at =
+        reinterpret_cast<const float*>(d.model + kMeshTranslation);
+    for (int k = 0; k < 3; ++k) m.position[k] = at[k];
+  }
+  const bool aim_on = g_far_ready && g_far_ray && g_far_units > 0.0f;
+  void* const aim = FarGrabTargetObject();
+  float best[2] = {1e30f, 1e30f};
+  for (int i = 0; i < g_candidate_count + missed_count; ++i) {
+    const Candidate& c = i < g_candidate_count ? g_candidates[i]
+                                               : missed[i - g_candidate_count];
+    if ((static_cast<const uint8_t*>(c.object)[kObjectLockByte] &
+         kObjectLockBit) == 0 ||
+        IsCreatureObject(c.object) || IsScrollObject(c.object)) {
+      continue;
+    }
+    Measured m;
+    Measure(c, near_math::kTap, &m);
+    const float gap_cm = m.target.gap.gap / units * 100.0f;
+    const Body body = BodyOf(c.object);
+    float aim_deg = -1.0f;
+    float hand_m = 0.0f, head_m = 0.0f;
+    if (aim_on) {
+      hand_m = Distance(c.position, g_target) / g_far_units;
+      head_m =
+          controller_math::FarFloorMeters(g_far_eye, c.position, g_far_units);
+      const far_choice_math::ChoiceSizes sizes = {
+          FarGrabLivingDeg(), FarGrabBallLivingDeg(), FarGrabBallOtherDeg()};
+      const controller_math::FarScore s = far_choice_math::ChoiceScore(
+          FarGrabChoice(), sizes, g_far_origin, g_far_direction, c.position,
+          body.height, body.radius, false, false,
+          controller_math::FarScoreMeters(hand_m), nullptr);
+      if (s.valid) aim_deg = s.te;
+    }
+    const float score[2] = {gap_cm, aim_deg >= 0.0f ? aim_deg : 1e30f};
+    for (int n = 0; n < 2; ++n) {
+      if (!(score[n] < best[n])) continue;
+      best[n] = score[n];
+      ScriptNear& out = g_script_near[n];
+      out = {};
+      out.valid = true;
+      out.frame = g_frame;
+      out.object = c.object;
+      out.path = c.path;
+      for (int k = 0; k < 3; ++k) out.position[k] = c.position[k];
+      out.radius = body.radius;
+      out.height = body.height;
+      out.gap_cm = gap_cm;
+      out.aim_deg = aim_deg;
+      out.head_m = head_m;
+      near_math::ScriptFacts& f = out.facts;
+      f.target = c.object == g_choice && !g_choice_far;
+      f.aim_target = c.object == aim;
+      f.offered = c.path >= 0;
+      f.in_reach = m.target.gap.gap <= PickReach();
+      f.aim_on = aim_on;
+      f.too_near = aim_on && hand_m < FarMinMeters();
+      f.in_cone = aim_deg >= 0.0f && aim_deg <= FarGrabSelectDeg();
+      f.in_range =
+          controller_math::FarInRange(head_m, FarGrabMaxMeters(), false);
+    }
+  }
+  for (int n = 0; n < 2; ++n) {
+    ScriptNear& out = g_script_near[n];
+    if (!out.valid) continue;
+    // The object is of this frame, so it lives.
+    void** table = VTable(out.object);
+    strcpy_s(out.name, ClassName(out.object));
+    out.needs_influence =
+        reinterpret_cast<VirtualIntFn>(table[kMustBeInInfluence / 4])(
+            out.object, nullptr) != 0;
+    near_math::ScriptFacts& f = out.facts;
+    f.available = reinterpret_cast<VirtualIntFn>(table[kIsInteractable / 4])(
+                      out.object, nullptr) != 0;
+    f.tap_valid = TapIsValid(out.object, status);
+    f.take_valid = TakeClassValid(out.object, status);
+    f.mode = g_one_target ? g_script_click : near_math::kScriptOff;
+    f.tied = TiedOut(out.object, status);
+    f.hand_full = !HandEmpty();
+    f.other_choice =
+        g_choice != nullptr && g_choice != out.object && !g_choice_far;
+    f.near_blocked = g_near_blocked;
+    f.other_aim = aim != nullptr && aim != out.object;
+    out.choice = g_choice;
+    out.aim = aim;
+    strcpy_s(out.choice_name,
+             g_choice != nullptr ? ClassName(g_choice) : "nothing");
+    // The target of the aim can be of an earlier frame while it is locked, so
+    // its name is the one of its selection.
+    strcpy_s(out.aim_name, aim != nullptr ? g_far_name : "nothing");
+  }
+}
+
 // Put the choice in the next record, or take a far holdable object out of it.
 // After each eye pass, because the second pass fills the record too.
 //
@@ -6877,19 +7099,31 @@ const int kMaxPressLogs = 600;
 // (0x005D531B and 0x005D5426). So a short click on a scroll that is not
 // active is a click for the scripts, with no tap. The mod calls the function
 // at the press, so the click does not depend on the length of the press.
+//
+// AN OBJECT WITH NO VALID TAP THAT A SCRIPT WATCHES, a bell of a quest, gets
+// its click here too. The game records that click at the release, for an
+// object of the pick record under an empty Hand with no action. The mod sends
+// it at the press, so the click does not depend on where the hand is when the
+// grip opens. It needs no influence, as the click of the game. With a held
+// leash the game ties the leash to the object at the same click (0x005D1740).
 typedef int(__fastcall* InterfaceClickFn)(void* self, void* unused,
                                           void* object);
 const uintptr_t kInterfaceClick = 0x005D3930;
-bool ScrollClick(void* scroll) {
+bool SendInterfaceClick(void* object) {
   static const uint8_t kClickBytes[10] = {0x56, 0x57, 0x8B, 0x7C, 0x24,
                                           0x0C, 0x85, 0xFF, 0x8B, 0xF1};
   const void* at = reinterpret_cast<const void*>(kInterfaceClick);
-  if (g_face == nullptr || scroll == nullptr ||
+  if (g_face == nullptr || object == nullptr ||
       IsBadReadPtr(at, sizeof(kClickBytes)) ||
       memcmp(at, kClickBytes, sizeof(kClickBytes)) != 0) {
     return false;
   }
-  reinterpret_cast<InterfaceClickFn>(kInterfaceClick)(g_face, nullptr, scroll);
+  reinterpret_cast<InterfaceClickFn>(kInterfaceClick)(g_face, nullptr, object);
+  return true;
+}
+
+bool ScrollClick(void* scroll) {
+  if (!SendInterfaceClick(scroll)) return false;
   ++g_scroll_clicks;
   return true;
 }
@@ -6979,7 +7213,7 @@ void SayClicked(const char* when, void* object) {
          *reinterpret_cast<const int32_t*>(g_face + kFaceClickTurn),
          game != nullptr ? *reinterpret_cast<const int32_t*>(game + kGameTurn)
                          : 0,
-         lock, g_script_click ? 1 : 0, g_frame);
+         lock, g_script_click, g_frame);
 }
 
 // THE RELEASE OF A PRESS (docs/village.md, "An object that only a script
@@ -7167,23 +7401,36 @@ int __fastcall h_RightPress(void* self, void* unused) {
   // (fn_0046DC30): it falls, flies or rolls.
   void* const held_before =
       *reinterpret_cast<void* const*>(g_hand + kHandHeld);
-  // A PRESS ON AN OBJECT THAT ONLY A SCRIPT WATCHES goes the game's own way:
-  // the tap branch of the handler records the click, and it sends no tap.
+  // A PRESS ON AN OBJECT THAT ONLY A SCRIPT WATCHES goes the game's own way
+  // when its tap is valid: the tap branch of the handler records the click,
+  // and it sends no tap. For an object with no valid tap, a bell of a quest,
+  // the handler starts a press on the land and records nothing. So the mod
+  // sends the click of the game (SendInterfaceClick), and the handler does not
+  // run for this press.
   void* const pressed =
       *reinterpret_cast<void* const*>(g_face + kFaceNextObject);
-  const bool script_click =
-      fresh && held_before == nullptr && pressed != nullptr &&
-      ScriptClickObject(pressed, *reinterpret_cast<void* const*>(
-                                     g_face + kFaceStatus));
+  void* const status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
+  bool script_click = fresh && held_before == nullptr && pressed != nullptr &&
+                      ScriptClickObject(pressed, status);
+  if (script_click && !TapIsValid(pressed, status)) {
+    // With different bytes at the click function, the handler and the release
+    // of the game do the work.
+    g_click_press = SendInterfaceClick(pressed);
+    script_click = g_click_press;
+  }
   if (script_click) {
     g_click_guard.Press();
     ++g_script_clicks;
   }
-  const int result = o_RightPress(self, unused);
+  const int result = g_click_press ? 1 : o_RightPress(self, unused);
   if (fresh && (script_click || g_test_lock != nullptr)) {
     g_click_say = true;
     SayClicked(script_click
-                   ? "a press on an object that only a script watches:"
+                   ? (g_click_press
+                          ? "a press on an object that only a script watches, "
+                            "with no valid tap, so the mod sent the click of "
+                            "the game (fn_005D3930):"
+                          : "a press on an object that only a script watches:")
                    : "a press. The pick record held", pressed);
   }
   const uint8_t* held_now =
@@ -8395,14 +8642,14 @@ void InstallNear() {
                "game makes it active at the first click, and the press is "
                "that click"
              : "A scroll that is not active is no target");
-  g_script_click = IniKey("script_click", 1) != 0;
-  ModLog("script click : script_click=%d. %s", g_script_click ? 1 : 0,
-         !g_script_click
-             ? "An object that only a script watches is no target"
-         : g_one_target
-             ? "An object that only a script watches is a target of the grip: "
-               "a script waits for a click on it, and the Hand cannot pick it "
-               "up"
+  g_script_click = IniKey("script_click", near_math::kScriptAll);
+  if (g_script_click < near_math::kScriptOff ||
+      g_script_click > near_math::kScriptTaps) {
+    g_script_click = near_math::kScriptAll;
+  }
+  ModLog("script click : script_click=%d. %s", g_script_click,
+         g_one_target || g_script_click == near_math::kScriptOff
+             ? ScriptClickWords()
              : "It needs near_rule=2, so an object that only a script watches "
                "is no target");
   g_scroll_reach_cm = IniKey("scroll_reach_cm", near_math::kScrollReachCm);
@@ -8634,14 +8881,16 @@ uint64_t g_influence_lifts = 0;
 
 // The test key far_test_influence=1: every land point is inside the player's
 // influence, so the desktop run can fetch an object at a place the new game
-// has not reached. Never for play.
-bool g_far_test_influence = false;
+// has not reached. 2: every land point is outside it, for a press in a place
+// that is not the player's. Never for play.
+int g_far_test_influence = 0;
 
 float __cdecl h_PlayerInfluence(const int32_t* coords, void* player, int a,
                                 int b, int c) {
   const float value = o_PlayerInfluence(coords, player, a, b, c);
+  if (g_far_test_influence == 2) return 0.0f;
   if (value > 0.0f) return value;
-  if (g_far_test_influence) return 1.0f;
+  if (g_far_test_influence != 0) return 1.0f;
   if (g_face == nullptr) return value;
   if (!(g_choice_take && g_choice != nullptr) &&
       TakeObject(g_face) == nullptr && (g_hand == nullptr || HandEmpty())) {
@@ -8664,12 +8913,12 @@ void HandDirectInstallTable() {
   // bulk_test_influence=1 makes the influence 1 while the mod's pick has a
   // bulk source, while a take runs and while the Hand holds an object, so
   // the drop of the bundle can be tested too. Never for play.
-  g_far_test_influence = TestKey("far_test_influence") != 0;
-  if (TestKey("bulk_test_influence") != 0 || g_far_test_influence) {
+  g_far_test_influence = TestKey("far_test_influence");
+  if (TestKey("bulk_test_influence") != 0 || g_far_test_influence != 0) {
     Hook(kPlayerInfluence, reinterpret_cast<void*>(&h_PlayerInfluence),
          reinterpret_cast<void**>(&o_PlayerInfluence),
-         "the player's influence (test key bulk_test_influence=1 or "
-         "far_test_influence=1)");
+         "the player's influence (test key bulk_test_influence=1, or "
+         "far_test_influence=1 or 2)");
   }
   g_table_hooked = Hook(kScreenTest, reinterpret_cast<void*>(&h_ScreenTest),
                         reinterpret_cast<void**>(&o_ScreenTest),
@@ -9447,6 +9696,7 @@ void HandDirectFrame() {
   ++g_frame;
   if (g_script_hooked) LatchPlayer();
   g_candidate_count = 0;
+  g_drawn_locked_count = 0;
   g_ball_count = 0;
   g_scroll_count = 0;
   ++g_round;
@@ -10151,6 +10401,96 @@ void LivingHoldFrame() {
   HapticsWorldHold(living);
 }
 
+// For target_glow.cpp: the game draws a mesh of an object. The first eye pass
+// keeps each object with the flag of SET_ID_PICKUPABLE 0, for the log of a
+// press on an object that only a script watches.
+void HandDirectDrawn(void* object, const void* model) {
+  if (!g_active || g_eye != 0 || g_drawn_locked_count >= kMaxDrawnLocked ||
+      (static_cast<const uint8_t*>(object)[kObjectLockByte] &
+       kObjectLockBit) == 0) {
+    return;
+  }
+  for (int i = 0; i < g_drawn_locked_count; ++i) {
+    if (g_drawn_locked[i].object == object) return;
+  }
+  DrawnLocked& d = g_drawn_locked[g_drawn_locked_count++];
+  d.object = object;
+  d.model = static_cast<const uint8_t*>(model);
+}
+
+// For controllers.cpp: the grip or the trigger closed. When an object of a
+// script is within 1 m of the room of the Hand's point or in the cone of the
+// aim, and the press does not click it, one line says why. clicks: the button
+// is the one that does the work of the right button of the game.
+void HandDirectScriptNear(const char* button, bool clicks) {
+  static int lines = 0;
+  static void* said[2] = {nullptr, nullptr};
+  static int said_why[2] = {-1, -1};
+  static bool said_clicks[2] = {false, false};
+  static int repeats[2] = {0, 0};
+  const int kMaxScriptNearLines = 120;
+  static const char* const kPaths[7] = {
+      "the pick pixel of the game was on it",
+      "its point is near the Hand's point",
+      "its box is near a hand",
+      "its box is near a real hand or the head",
+      "it is the locked target of a far grab",
+      "it is in the cone of the aim",
+      "the mod put it in the list"};
+  for (int n = 0; n < 2; ++n) {
+    const ScriptNear& s = g_script_near[n];
+    if (!s.valid || g_frame > s.frame + 2 || g_face == nullptr ||
+        lines >= kMaxScriptNearLines) {
+      continue;
+    }
+    // One line when one object is the nearest by both.
+    if (n == 1 && g_script_near[0].valid &&
+        g_script_near[0].object == s.object &&
+        (g_script_near[0].gap_cm <= 100.0f || g_script_near[0].facts.in_cone)) {
+      continue;
+    }
+    if (!(s.gap_cm <= 100.0f) && !s.facts.in_cone) continue;
+    const near_math::ScriptWhy why = near_math::WhyNoScriptPress(s.facts);
+    const bool target = why == near_math::kScriptIsTarget ||
+                        why == near_math::kScriptIsAimTarget;
+    if (target && clicks) continue;
+    // The same answer for the same object: three lines.
+    const bool same =
+        said[n] == s.object && said_why[n] == why && said_clicks[n] == clicks;
+    repeats[n] = same ? repeats[n] + 1 : 0;
+    said[n] = s.object;
+    said_why[n] = why;
+    said_clicks[n] = clicks;
+    if (repeats[n] >= 3) continue;
+    ++lines;
+    ModLog("script click : the %s closed%s. The object of a script nearest to "
+           "%s is %p (%s), %.1f cm of the room from the Hand's point. %s%s. "
+           "The offer: %s. Its point %.1f %.1f %.1f, radius %.1f, height %.1f "
+           "units, %.1f m from the head. Available %d, valid tap %d, valid "
+           "take %d. The aim is %.1f degrees from it. It %s the influence, and "
+           "the land at it is %s it. The Hand's target is %p (%s), and the "
+           "target of the aim is %p (%s). Hand state %d, hand mode 0x%X, "
+           "script_click=%d, frame %llu", button,
+           clicks ? "" : ", and this button sends no click to a script",
+           n == 0 ? "the Hand" : "the aim", s.object, s.name, s.gap_cm,
+           near_math::ScriptWhyWords(why),
+           target ? ", so the button of the pick up clicks it" : "",
+           s.path >= 0 && s.path < 7 ? kPaths[s.path] : "none", s.position[0],
+           s.position[1], s.position[2], s.radius, s.height, s.head_m,
+           s.facts.available ? 1 : 0, s.facts.tap_valid ? 1 : 0,
+           s.facts.take_valid ? 1 : 0, s.aim_deg,
+           s.needs_influence ? "needs" : "does not need",
+           InsideInfluence(g_face, ClampToMap(s.position[0]),
+                           ClampToMap(s.position[2]))
+               ? "inside"
+               : "outside",
+           s.choice, s.choice_name, s.aim, s.aim_name,
+           g_hand != nullptr ? State(g_hand) : -1,
+           *reinterpret_cast<const int32_t*>(g_face + kFaceHandMode),
+           g_script_click, g_frame);
+  }
+}
+
 void HandDirectPassDone(int eye) {
   g_eye = -1;
   if (!g_active) return;
@@ -10163,6 +10503,7 @@ void HandDirectPassDone(int eye) {
     MiracleSelect();
     VillageSelect();
     ForestTakeSelect();
+    ScriptNearFrame();
     LogFetch();
     TreeReleaseFrame();
     LivingHoldFrame();
@@ -10276,6 +10617,7 @@ bool HandDirectOffer(void* object, const float position[3], float radius,
   }
   c.object = object;
   c.model = nullptr;
+  c.path = kOfferMod;
   for (int i = 0; i < 3; ++i) c.position[i] = position[i];
   return true;
 }
@@ -10916,6 +11258,9 @@ namespace {
 //           the points of the first ring with one, the lowest in the view.
 //   locked  The Hand's point goes to the object of test_script_lock: 0.5 units
 //           over its point.
+//   bell    With test_script_lock=3, the game makes a bell of a quest on open
+//           land, 40 cm of the room or more from the Hand's point
+//           (MakeTestBell). The hand does not move.
 enum {
   kPlanNone = 0, kPlanScroll, kPlanAir, kPlanCrown, kPlanPalm, kPlanCreature,
   kPlanCreaturePalm, kPlanGo, kPlanPicture, kPlanScrolls, kPlanGoSite,
@@ -10934,8 +11279,9 @@ enum {
   kPlanFish,
   // Open land for the stop at the land (hand_land.cpp).
   kPlanOpen,
-  // The object that test_script_lock locks (TestScriptLock).
-  kPlanLocked
+  // The object that test_script_lock locks (TestScriptLock), and the bell
+  // that it makes (MakeTestBell).
+  kPlanLocked, kPlanBell
 };
 int g_plan[16];
 int g_plan_count = -1;
@@ -11031,6 +11377,7 @@ int PlanCount() {
                      : n == 4 && strncmp(at, "down", 4) == 0   ? kPlanDown
                      : n == 4 && strncmp(at, "open", 4) == 0   ? kPlanOpen
                      : n == 6 && strncmp(at, "locked", 6) == 0 ? kPlanLocked
+                     : n == 4 && strncmp(at, "bell", 4) == 0   ? kPlanBell
                                                                 : kPlanNone;
     if (word != kPlanNone) g_plan[g_plan_count++] = word;
     if (end == nullptr) break;
@@ -11178,25 +11525,31 @@ bool FeelEntry(int index, char* cls, size_t size, float* height_pct,
 // with no such quest. 1 is the nearest house (Abode) and 2 is the nearest rock
 // that a press taps. The first call sets the flag that SET_ID_PICKUPABLE 0
 // sets: bit 0x20 of the byte at Object+0x25. It writes one bit of the memory
-// of the game, one time in a run, and nothing else. least and most are
+// of the game, one time in a run, and nothing else. 3 is the bell that the
+// word "bell" made (MakeTestBell), which has the flag. least and most are
 // distances from the Hand's point in meters of the room. With by_aim, the aim
 // must reach the object too.
-const int kObjectLockByte = 0x25;
-const uint8_t kObjectLockBit = 0x20;
 bool TestScriptLock(float least, float most, bool by_aim, float out[3],
                     float* height) {
   static const int key = TestKey("test_script_lock");
-  static void* table = nullptr;
   const float units = RoomUnits();
   if (key == 0 || g_face == nullptr || !(units > 0.0f)) return false;
   void* status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
-  if (g_test_lock != nullptr && !ObjectLives(g_test_lock, table)) {
+  if (g_test_lock != nullptr &&
+      !ObjectLives(g_test_lock, g_test_lock_table)) {
     ModLog("script click : the object %p of test_script_lock=%d is gone, frame "
            "%llu", g_test_lock, key, g_frame);
     g_test_lock = nullptr;
     return false;
   }
-  const char* want = key == 2 ? "Rock" : "Abode";
+  if (key == 3 && g_test_lock == nullptr) {
+    ModLog("script click : test_script_lock=3: there is no bell. The word "
+           "\"bell\" of seek_plan makes it, frame %llu", g_frame);
+    return false;
+  }
+  const char* want = key == 3   ? "PuzzleTotem"
+                     : key == 2 ? "Rock"
+                                : "Abode";
   int found = -1, seen = 0;
   float best = most;
   for (int i = 0; i < g_candidate_count; ++i) {
@@ -11230,7 +11583,7 @@ bool TestScriptLock(float least, float most, bool by_aim, float out[3],
     const int before = PressKind(c.object, status);
     static_cast<uint8_t*>(c.object)[kObjectLockByte] |= kObjectLockBit;
     g_test_lock = c.object;
-    table = *static_cast<void* const*>(c.object);
+    g_test_lock_table = *static_cast<void* const*>(c.object);
     ModLog("script click : test_script_lock=%d: the %s %p has the flag of "
            "SET_ID_PICKUPABLE 0 now, in the memory of the game only. Before: "
            "%s. Now: %s. It is %.2f m of the room from the Hand's point, frame "
@@ -11241,6 +11594,157 @@ bool TestScriptLock(float least, float most, bool by_aim, float out[3],
   for (int k = 0; k < 3; ++k) out[k] = c.position[k];
   if (height != nullptr) *height = BodyOf(c.object).height;
   return true;
+}
+
+// OPEN LAND for the words open and bell: the nearest point of the land (not
+// the sea) on rings of 10 cm of the room round the Hand's point, in the middle
+// of the view and 40 cm of the room or more from the body of each candidate.
+// Of the points of the first ring with one, the lowest in the picture.
+struct OpenLand {
+  float at[3];
+  float pixel[2];  // the part across and down the picture
+  int ring_cm;
+  int off_view;    // the points that are off the middle of the view
+};
+bool FindOpenLand(int first_cm, int last_cm, float units, OpenLand* out) {
+  const float clear = 0.40f * units;
+  for (int r = first_cm; r <= last_cm; r += 10) {
+    float lowest = -1.0f;
+    const int steps = r == 0 ? 1 : 16;
+    for (int a = 0; a < steps; ++a) {
+      const float angle = 6.2831853f * static_cast<float>(a) / steps;
+      const float x = g_target[0] + r * 0.01f * units * cosf(angle);
+      const float z = g_target[2] + r * 0.01f * units * sinf(angle);
+      if (!(x > 0.0f && x < 5120.0f && z > 0.0f && z < 5120.0f)) continue;
+      const int32_t coords[3] = {static_cast<int32_t>(x * kMapScale),
+                                 static_cast<int32_t>(z * kMapScale), 0};
+      const float land =
+          reinterpret_cast<GetAltitudeFn>(kGetAltitude)(coords);
+      if (!(land > 0.0f && land < 5000.0f)) continue;
+      // In the view: the middle 60 percent across, and from 35 to 85
+      // percent down the picture, so the hand over the point shows.
+      const float at[3] = {x, land, z};
+      float px = 0.0f, py = 0.0f, w = 0.0f, h = 0.0f;
+      if (!ControllersPointPixel(at, &px, &py, &w, &h) ||
+          px < 0.2f * w || px > 0.8f * w || py < 0.35f * h ||
+          py > 0.85f * h) {
+        ++out->off_view;
+        continue;
+      }
+      bool free = true;
+      for (int i = 0; i < g_candidate_count && free; ++i) {
+        const Candidate& c = g_candidates[i];
+        const float dx = c.position[0] - x, dz = c.position[2] - z;
+        const float radius = BodyOf(c.object).radius;
+        free = sqrtf(dx * dx + dz * dz) - (radius > 0.0f ? radius : 0.0f) >=
+               clear;
+      }
+      // Of the first ring with a point, the point lowest in the picture.
+      if (!free || !(py > lowest)) continue;
+      lowest = py;
+      for (int k = 0; k < 3; ++k) out->at[k] = at[k];
+      out->pixel[0] = px / w;
+      out->pixel[1] = py / h;
+      out->ring_cm = r;
+    }
+    if (lowest >= 0.0f) return true;
+  }
+  return false;
+}
+
+// THE BELL OF A TEST (test_script_lock=3, the word "bell"). It is the object
+// that a quest of Land 4 has five of, made as the script word CREATE makes it.
+// The function 0x006F11A0 is cdecl (const LHPoint*, type, sub type, angle in
+// radians, scale), and it gives the object. The type 34 and the sub type 146
+// give a PuzzleTotem. The script then sets the height (the property HEIGHT
+// calls 0x006DA6D0, thiscall (float), ret 4) and the flag of
+// SET_ID_PICKUPABLE 0. [V] The bell is in the memory of the game only. The
+// mod makes it in a step of the interface and not in a draw. Never for play.
+typedef void*(__cdecl* ScriptCreateFn)(const float* at, int type, int sub_type,
+                                       float angle, float scale);
+typedef void(__fastcall* TotemHeightFn)(void* self, void* unused,
+                                        float height);
+const uintptr_t kScriptCreate = 0x006F11A0;
+const uintptr_t kTotemSetHeight = 0x006DA6D0;
+const uintptr_t kPuzzleTotemTable = 0x008EDB84;  // ??_7PuzzleTotem
+const int kScriptMarker = 34;
+const int kBellTower = 146;
+const float kBellHeight = 100.0f;
+void MakeTestBell() {
+  if (!g_test_bell_wait) return;
+  g_test_bell_wait = false;
+  static const uint8_t kCreateBytes[8] = {0x8B, 0x44, 0x24, 0x04,
+                                          0x83, 0xEC, 0x18, 0x53};
+  static const uint8_t kHeightBytes[8] = {0x51, 0x56, 0x8B, 0xF1,
+                                          0x8B, 0x8E, 0xE4, 0x00};
+  const void* create = reinterpret_cast<const void*>(kScriptCreate);
+  const void* set_height = reinterpret_cast<const void*>(kTotemSetHeight);
+  if (Multiplayer() || IsBadReadPtr(create, sizeof(kCreateBytes)) ||
+      memcmp(create, kCreateBytes, sizeof(kCreateBytes)) != 0 ||
+      IsBadReadPtr(set_height, sizeof(kHeightBytes)) ||
+      memcmp(set_height, kHeightBytes, sizeof(kHeightBytes)) != 0) {
+    ModLog("script click : test_script_lock=3: the functions of the game do "
+           "not have the bytes of the disassembly, so there is no bell");
+    return;
+  }
+  void* bell = reinterpret_cast<ScriptCreateFn>(kScriptCreate)(
+      g_test_bell_at, kScriptMarker, kBellTower, 0.0f, 1.0f);
+  if (bell == nullptr || *static_cast<void* const*>(bell) !=
+                             reinterpret_cast<void*>(kPuzzleTotemTable)) {
+    ModLog("script click : test_script_lock=3: the game made %p (%s), and not "
+           "a bell, frame %llu", bell,
+           bell != nullptr ? ClassName(bell) : "nothing", g_frame);
+    return;
+  }
+  reinterpret_cast<TotemHeightFn>(kTotemSetHeight)(bell, nullptr, kBellHeight);
+  static_cast<uint8_t*>(bell)[kObjectLockByte] |= kObjectLockBit;
+  g_test_lock = bell;
+  g_test_lock_table = *static_cast<void* const*>(bell);
+  void* status = *reinterpret_cast<void* const*>(g_face + kFaceStatus);
+  const Body body = BodyOf(bell);
+  const float units = RoomUnits();
+  ModLog("script click : test_script_lock=3: the game made the bell %p (%s) at "
+         "%.2f %.2f %.2f, with the flag of SET_ID_PICKUPABLE 0. Radius %.2f, "
+         "height %.2f units (%.1f and %.1f cm of the room). A valid tap: %d. A "
+         "valid take: %d. A press: %s. The land there is %s the influence, "
+         "frame %llu", bell, ClassName(bell), g_test_bell_at[0],
+         g_test_bell_at[1], g_test_bell_at[2], body.radius, body.height,
+         units > 0.0f ? body.radius / units * 100.0f : 0.0f,
+         units > 0.0f ? body.height / units * 100.0f : 0.0f,
+         TapIsValid(bell, status) ? 1 : 0, TakeClassValid(bell, status) ? 1 : 0,
+         PressWords(bell, PressKind(bell, status)),
+         InsideInfluence(g_face, ClampToMap(g_test_bell_at[0]),
+                         ClampToMap(g_test_bell_at[2]))
+             ? "inside"
+             : "outside",
+         g_frame);
+}
+
+// THE SCRIPT OF THE TEST BELL. The script of the quest asks
+// GAME_THING_CLICKED for each bell on each game turn, and it takes the clicked
+// object away after a yes (GScript::ClearClickedObject 0x0070B0E0: two words
+// of the BaseInfo at GInterface+0x45C are 0). This does the same for the bell
+// of the test, one time for each game turn, so the log counts the clicks that
+// a script gets.
+void WatchTestBell() {
+  static const int key = TestKey("test_script_lock");
+  static int32_t last_turn = -1;
+  static int clicks = 0;
+  if (key != 3 || g_test_lock == nullptr || g_face == nullptr) return;
+  const uint8_t* game = *reinterpret_cast<uint8_t* const*>(kGame);
+  if (game == nullptr) return;
+  const int32_t turn = *reinterpret_cast<const int32_t*>(game + kGameTurn);
+  if (turn == last_turn) return;
+  last_turn = turn;
+  if (ClickedObject() != g_test_lock) return;
+  ++clicks;
+  ModLog("script click : the watcher of the test got click %d on the bell %p "
+         "at game turn %d, as a script gets it. The click is from game turn "
+         "%d. The watcher takes the clicked object away, frame %llu", clicks,
+         g_test_lock, turn,
+         *reinterpret_cast<const int32_t*>(g_face + kFaceClickTurn), g_frame);
+  *reinterpret_cast<uint32_t*>(g_face + kFaceClicked + 4) = 0;
+  *reinterpret_cast<uint32_t*>(g_face + kFaceClicked + 8) = 0;
 }
 
 bool PlanPoint(int word, float out[3]) {
@@ -11625,66 +12129,42 @@ bool PlanPoint(int word, float out[3]) {
            g_frame);
     return true;
   }
-  if (word == kPlanOpen) {
-    const float clear = 0.40f * units;
-    float best[3] = {0.0f, 0.0f, 0.0f};
-    float best_pixel[2] = {0.0f, 0.0f};
-    bool have = false;
-    int ring_cm = 0;
-    int off_view = 0;
-    for (int r = 0; r <= 150 && !have; r += 10) {
-      float lowest = -1.0f;
-      const int steps = r == 0 ? 1 : 16;
-      for (int a = 0; a < steps; ++a) {
-        const float angle = 6.2831853f * static_cast<float>(a) / steps;
-        const float x = g_target[0] + r * 0.01f * units * cosf(angle);
-        const float z = g_target[2] + r * 0.01f * units * sinf(angle);
-        if (!(x > 0.0f && x < 5120.0f && z > 0.0f && z < 5120.0f)) continue;
-        const int32_t coords[3] = {static_cast<int32_t>(x * kMapScale),
-                                   static_cast<int32_t>(z * kMapScale), 0};
-        const float land =
-            reinterpret_cast<GetAltitudeFn>(kGetAltitude)(coords);
-        if (!(land > 0.0f && land < 5000.0f)) continue;
-        // In the view: the middle 60 percent across, and from 35 to 85
-        // percent down the picture, so the hand over the point shows.
-        const float at[3] = {x, land, z};
-        float px = 0.0f, py = 0.0f, w = 0.0f, h = 0.0f;
-        if (!ControllersPointPixel(at, &px, &py, &w, &h) ||
-            px < 0.2f * w || px > 0.8f * w || py < 0.35f * h ||
-            py > 0.85f * h) {
-          ++off_view;
-          continue;
-        }
-        bool free = true;
-        for (int i = 0; i < g_candidate_count && free; ++i) {
-          const Candidate& c = g_candidates[i];
-          const float dx = c.position[0] - x, dz = c.position[2] - z;
-          const float radius = BodyOf(c.object).radius;
-          free = sqrtf(dx * dx + dz * dz) - (radius > 0.0f ? radius : 0.0f) >=
-                 clear;
-        }
-        if (!free) continue;
-        // Of the first ring with a point, the point lowest in the picture.
-        if (py > lowest) {
-          lowest = py;
-          best[0] = x;
-          best[1] = land + 0.03f * units;
-          best[2] = z;
-          best_pixel[0] = px / w;
-          best_pixel[1] = py / h;
-          have = true;
-          ring_cm = r;
-        }
-      }
+  if (word == kPlanBell) {
+    static const int key = TestKey("test_script_lock");
+    OpenLand land = {};
+    if (key != 3 || g_test_lock != nullptr ||
+        !FindOpenLand(40, 150, units, &land)) {
+      ModLog("hand pick    : seek plan: bell. %s, frame %llu",
+             key != 3 ? "The word needs test_script_lock=3"
+             : g_test_lock != nullptr
+                 ? "The game has the bell already"
+                 : "No open land in the view 40 cm to 1.5 m of the room from "
+                   "the Hand",
+             g_frame);
+      return false;
     }
-    if (!have) {
+    for (int k = 0; k < 3; ++k) g_test_bell_at[k] = land.at[k];
+    g_test_bell_wait = true;
+    ModLog("hand pick    : seek plan: bell. The next step of the interface "
+           "makes a bell of a quest at %.2f %.2f %.2f, %d cm of the room from "
+           "the Hand's point, frame %llu", land.at[0], land.at[1], land.at[2],
+           land.ring_cm, g_frame);
+    // The hand stays where it is.
+    return false;
+  }
+  if (word == kPlanOpen) {
+    OpenLand land = {};
+    if (!FindOpenLand(0, 150, units, &land)) {
       ModLog("hand pick    : seek plan: open. No open land in the view within "
              "1.5 m of the room of the Hand (%d candidates, %d points off the "
              "middle of the view), frame %llu",
-             g_candidate_count, off_view, g_frame);
+             g_candidate_count, land.off_view, g_frame);
       return false;
     }
-    for (int k = 0; k < 3; ++k) out[k] = best[k];
+    for (int k = 0; k < 3; ++k) out[k] = land.at[k];
+    out[1] += 0.03f * units;
+    const float* best_pixel = land.pixel;
+    const int ring_cm = land.ring_cm;
     ModLog("hand pick    : seek plan: open. The Hand's point goes 3 cm of the "
            "room over open land at %.2f %.2f %.2f, %d cm of the room from "
            "where it is, with no body of the %d candidates within 40 cm. The "
@@ -12872,7 +13352,7 @@ void HandDirectReport() {
     ModLog("script click : %llu presses were a click on an object that only a "
            "script watches, and %llu releases were no second click "
            "(script_click=%d), this window", g_script_clicks, g_script_guards,
-           g_script_click ? 1 : 0);
+           g_script_click);
     g_script_clicks = g_script_guards = 0;
   }
   if (g_near_block_frames != 0 || g_lock_keeps != 0 || g_leash_moves != 0) {

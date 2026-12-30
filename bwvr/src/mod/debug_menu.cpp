@@ -815,7 +815,7 @@ const Switch kSwitches[] = {
      L"off|on"},
     {kGroupHand, L"Script click", L"Press on an object of a script",
      "script_click", HandDirectScriptClickValue, HandDirectScriptClickChange,
-     L"off|on"},
+     L"off|on|taps only"},
     {kGroupHand, L"Press guard", L"Guard of the first 300 ms",
      "grip_press_guard", ControllersPressGuardValue,
      ControllersPressGuardChange, L"off|on"},
@@ -1455,7 +1455,8 @@ const wchar_t* const kTips[] = {
     L"draw. Off: only what the pick of the game offers.",
     // Script click
     L"On: an object that a script waits for, such as a bell of a quest, is a "
-    L"target of the grip. Off: it is no target.",
+    L"target of the grip. Taps only: a bell is no target, and a house is. "
+    L"Off: no such object is a target.",
     // Press guard
     L"On: in the first 300 ms of a press, before the Hand holds the object, a "
     L"closed grip opens only below 35 percent. Off: it can open at any time.",

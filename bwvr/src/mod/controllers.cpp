@@ -151,6 +151,9 @@ void HandDirectGripOpened();
 bool HandDirectGripPress(bool* game_holds, bool* moving,
                          uint32_t* press_age_ms);
 void HandDirectGripFullyOpen();
+// hand_direct.cpp: the grip or the trigger closed, and an object that only a
+// script watches is near but no target. One line of the log says why.
+void HandDirectScriptNear(const char* button, bool clicks);
 // hand_direct.cpp: a bulk take still runs with the grip open, so the next
 // interface step must end it. See docs/grab.md, "The bulk take".
 void HandDirectEndTake();
@@ -3694,6 +3697,14 @@ void PumpButtons(ULONGLONG now) {
   if (g_swap_buttons ? (!trigger_was && g_trigger_down)
                      : (!grip_was && g_grip_down)) {
     g_right_close_ms = now;
+  }
+  if (DirectHandNow()) {
+    if (!grip_was && g_grip_down) {
+      HandDirectScriptNear("grip", !g_swap_buttons);
+    }
+    if (!trigger_was && g_trigger_down) {
+      HandDirectScriptNear("trigger", g_swap_buttons);
+    }
   }
   // THE GRIP IS FULLY OPEN: the value of the control of the right button is
   // at or below the level that opens a slow grip. The guard of a throw ends

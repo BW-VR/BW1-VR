@@ -453,7 +453,7 @@ grip acts on (`PressKind`):
 | hold | `Holdable`: the tests of `PlaceObjectInMagicHand` | The pick up |
 | take | `TakeValid`: slot `0x6CC` gives 1 | The bulk take |
 | tap | `Tappable`: slot `0x740` (`InterfaceValidToTap`) gives 1, slot `0x180` gives 0, and the object is interactable | The game's tap |
-| tap, for a script | `ScriptClickObject` (`script_click=1`): slot `0x740` gives 1, slot `0x180` gives 1, and the object is interactable | A click that only the scripts see, with no tap. See [village.md](village.md), "An object that only a script watches" |
+| tap, for a script | `ScriptClickObject` (`script_click=1`): slot `0x740` or slot `0x6CC` gives 1, slot `0x180` gives 1, and the object is interactable | A click that only the scripts see, with no tap. See [village.md](village.md), "An object that only a script watches" |
 | Creature | slot `0x34` (`IsCreature`) | Not a choice of `Choose`. See "One target" |
 
 **The body** of an object is an upright cylinder (`BodyGap` in
@@ -864,7 +864,7 @@ return address in `fn_005D5E40`.
 | `fish_school` | 1 | 1 puts the target of a fish farm on its fish: the middle of the drawn fish, with a body 2 units past the fish, and a farm in reach is a candidate also when the draw filled the list ("The fish in the sea"). 0 puts the target at the point of the farm with a body of 5 units, and a farm is a candidate only while the list has room |
 | `hand_glow_idle` | 0 | 1 draws the glow also with no target and while the Hand holds an object |
 | `leash_at_palm` | 1 | 1 ends the rope of the leash at the palm of the mod's hand |
-| `script_click` | 1 | 1 makes an object that only a script watches a target of the grip and of the far touch ([village.md](village.md)). 0: it is no target |
+| `script_click` | 1 | 1 makes an object that only a script watches a target of the grip and of the far touch ([village.md](village.md)). 2: only when its tap is valid. 0: it is no target |
 
 The keys are read from `bwvr.ini`. They are not in the launcher.
 
@@ -887,13 +887,16 @@ Test keys for the desktop runs only:
   percent of its height. `palm` moves the hand across the view, so that the land
   behind the palm goes onto the base of the tree nearest to it.
   `locked` puts the Hand's point 0.5 units over the point of the object of
-  `test_script_lock`.
+  `test_script_lock`. `bell` does not move the hand: with `test_script_lock=3`
+  the game makes a bell of a quest on open land, 40 cm of the room or more from
+  the Hand's point.
 - `test_script_lock`: makes an object that only a script watches
   ([village.md](village.md)) from a plain object. 1 takes the house (`Abode`)
   that is nearest to the Hand's point, and 2 the nearest rock that a press
   taps. The first word `locked` or `aimfar` of the run sets the flag of
-  `SET_ID_PICKUPABLE` 0, one time and only in the memory of the game. The
-  default is 0. The log then has the clicked object of the scripts after each
+  `SET_ID_PICKUPABLE` 0, one time and only in the memory of the game. 3
+  takes the bell that the word `bell` made. The default is 0, and the key is
+  for tests only. The log then has the clicked object of the scripts after each
   press and each release.
 - `far_test_script=1`: only an object that only a script watches is a far
   target, and `aimfar` aims at the middle of the object of
@@ -2402,7 +2405,8 @@ The change applies from the next frame, also in a take that runs.
 
 Test keys for the desktop runs only:
 
-- `far_test_influence=1`: every land point is inside the influence.
+- `far_test_influence=1`: every land point is inside the influence. 2: every
+  land point is outside it.
 - `far_test_no_trees=1`: no tree is a far target.
 - `far_test_thrown=1`: the word `aimfar` aims at the object that the Hand threw
   last, where the draw saw it, so a run can fetch an object that flies, rolls or

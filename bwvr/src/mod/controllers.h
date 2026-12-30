@@ -53,6 +53,7 @@ struct GestureSettings {
 struct GestureInput {
   bool held;              // the draw button is down and the hand may draw
   bool button_down;       // the draw button is down
+  bool hand_active;       // the controller of the pointing hand gives data
   const char* why;        // why held is false
   float grip_room[3];     // the pointing grip in the room, game units
   float draw_room[3];     // the point of the draw in the room: the tip of the

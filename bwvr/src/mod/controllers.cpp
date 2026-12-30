@@ -2868,6 +2868,7 @@ void GrabSamples() {
 // new press, as the game's buttons do. The button is no mouse button, so it
 // takes nothing from pick up, the land drag or the grab.
 bool g_gesture_down = false;    // the button on this frame
+bool g_gesture_active = false;  // the controller gives data on this frame
 bool g_gesture_before = false;  // and on the last frame
 bool g_window_b_before = false;  // B, for the debug window
 bool g_gesture_need_up = false;
@@ -2887,6 +2888,7 @@ bool GestureButtonDown(const bwvr::HandInput& hand) {
 bool g_b_tap_down = false;
 bool g_b_tap_claimed = false;
 double g_b_tap_since = 0.0;
+bool g_b_tap_have = false;  // g_b_tap_from is a place of this press
 float g_b_tap_from[3] = {0.0f, 0.0f, 0.0f};
 float g_b_tap_moved = 0.0f;
 
@@ -2899,7 +2901,14 @@ void LatchBookTap(const bwvr::HandInput& hand, bool b, bool closed_window) {
     g_b_tap_since = NowSeconds();
     g_b_tap_moved = 0.0f;
     g_b_tap_claimed = closed_window;
-    for (int i = 0; i < 3; ++i) g_b_tap_from[i] = motion ? grip[i] : 0.0f;
+    g_b_tap_have = false;
+  }
+  // The motion counts from the first frame of the press with a place of the
+  // hand. The mouse can have the pointer when the press starts, and then the
+  // place comes a frame later.
+  if (b && motion && !g_b_tap_have) {
+    for (int i = 0; i < 3; ++i) g_b_tap_from[i] = grip[i];
+    g_b_tap_have = true;
   } else if (b && motion) {
     const float dx = grip[0] - g_b_tap_from[0],
                 dy = grip[1] - g_b_tap_from[1],
@@ -2922,6 +2931,7 @@ void LatchGesture(bool back) {
   const bool press = down && !g_gesture_before;
   g_gesture_before = down;
   g_gesture_down = down;
+  g_gesture_active = hand.active;
   if (!down) g_gesture_need_up = false;
   // THE DEBUG WINDOW (debug_window.cpp) AND THE PANEL OF PLACES
   // (places_panel.cpp). A press of B closes them, and the draw button must
@@ -5399,6 +5409,7 @@ bool ControllersGestureInput(GestureInput* out) {
   if (!g_on || g_frame == 0) return false;
   out->held = g_gesture_held;
   out->button_down = g_gesture_down;
+  out->hand_active = g_gesture_active;
   out->why = g_gesture_why;
   // A MIRACLE THAT NEEDS A CIRCLE (a shield, a storm). The game reads the
   // circle from the path of the pointer while the Action button is held. So

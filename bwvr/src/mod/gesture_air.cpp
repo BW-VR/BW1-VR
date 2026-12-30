@@ -752,12 +752,17 @@ bool AssistAtEnd(const uint8_t* face, const GestureInput& in) {
   using namespace gesture_shape_math;
   ReadAssist();
   // Only a draw that ends with the release of the draw button. A window, a
-  // teleport or a grip that ends a draw asks for no miracle.
-  if (!g_by_button || in.button_down || face == nullptr) return false;
+  // teleport or a grip that ends a draw asks for no miracle, and so does a
+  // controller that stops giving data.
+  if (!g_by_button || in.button_down || !in.hand_active || face == nullptr) {
+    return false;
+  }
   if (HandHolds(face)) return false;
   // A press on the book comes first.
   if (Waiting() && !g_waits.drawn) return false;
-  if (g_assist && g_blocked_type != 0) {
+  // The game can match the square wave and start no pause. That is no match
+  // that sent nothing, so only a type that the mod may give waits.
+  if (g_assist && MayGive(g_blocked_type)) {
     Wait(g_blocked_type, g_blocked_template, true,
          "the game knew it and sent nothing");
     if (LogRoom()) {

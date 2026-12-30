@@ -72,6 +72,16 @@ inline Line Spiral(bool mirror, float rounds) {
   return line;
 }
 
+// A circle, `wide` times as wide as high. `rounds` under 0 goes back.
+inline Line Circle(float from, float rounds, float wide) {
+  Line line = {};
+  for (int i = 0; i < 61; ++i) {
+    const float a = 2.0f * kPi * (from + rounds * i / 60.0f);
+    Put(&line, wide * sinf(a), -cosf(a));
+  }
+  return line;
+}
+
 inline Line UpAndDown(int lines) {
   Line line = {};
   for (int i = 0; i <= lines; ++i) {
@@ -137,8 +147,9 @@ inline void GestureShapeChecks() {
   Add(&library, Fork(3, false), kForkLeft, 7);
   Add(&library, Spiral(false, 2.5f), kSpiral, 8);
   Add(&library, Spiral(true, 2.5f), kInverseSpiral, 9);
-  Check(library.count == 10 + kParts, "each other type gives one shape",
-        library.count, 10 + kParts);
+  Add(&library, Circle(0.0f, 1.0f, 1.0f), kCircle, 10);
+  Check(library.count == 11 + kParts, "each other type gives one shape",
+        library.count, 11 + kParts);
 
   const unsigned fight = 1u << kHeart | 1u << kStar | 1u << kZigzag |
                          1u << kForkUp | 1u << kForkRight | 1u << kForkLeft;
@@ -231,8 +242,35 @@ inline void GestureShapeChecks() {
       Make(&heart.at[0][0], heart.count, 2, 1, 1.0f, true, &closed);
       return Choose(library, path, closed, 1u << kHeart, 1);
     }();
-    Check(skip.type == 0, "a template that takes no part gives no score",
-          skip.type, 0);
+    Check(skip.type != kHeart && skip.second != kHeart,
+          "a template that takes no part gives no score", skip.type, 0);
+  }
+
+  // A PLAIN CIRCLE, which the game does not ask for, is no heart in a fight
+  // and no spiral at rest.
+  {
+    const unsigned spirals = 1u << kSpiral | 1u << kInverseSpiral;
+    int all = 0, none = 0, near_one = 0;
+    for (int start = 0; start < 4; ++start) {
+      for (int pose = 0; pose < 6; ++pose) {
+        const float rounds = (pose % 2 == 0 ? 1.0f : -1.0f) *
+                             (pose < 2 ? 0.92f : pose < 4 ? 1.0f : 1.15f);
+        const Line circle = Drawn(Circle(start / 4.0f, rounds, 1.0f), 0.1f,
+                                  pose < 3 ? 1.1f : 0.85f, 0.012f, 400.0f,
+                                  900.0f, 700.0f);
+        const Reading in_fight = read(circle, fight);
+        const Reading at_rest = read(circle, spirals);
+        none += in_fight.type == 0;
+        none += at_rest.type == 0;
+        near_one += in_fight.choice.type == kCircle;
+        near_one += at_rest.choice.type == kCircle;
+        all += 2;
+      }
+    }
+    Check(none == all, "a circle that the game does not ask for gives nothing",
+          none, all);
+    Check(near_one == all, "the best type of a circle is the circle", near_one,
+          all);
   }
 
   // THE SPIRALS: the way that the path winds decides between the two.

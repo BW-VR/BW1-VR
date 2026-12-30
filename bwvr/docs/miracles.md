@@ -291,6 +291,10 @@ than 0.3 of its length also counts as a closed one.
 they wind, and so do the two square spirals. When the game asks for both of a
 pair, the way that the path winds decides.
 
+**The circle.** The circle takes part in each compare, also when the game does
+not ask for it. A plain circle is near a heart and near a spiral, so with no
+circle in the compare it would cast Heal in a fight.
+
 **The limits.** The best type gets the answer when its score is under the
 limit of the type (`MostScore`, 0.15 to 0.30, the heart 0.24) and the next
 type is 0.04 behind. After a match in the same draw the limit is 0.8 times
@@ -301,8 +305,9 @@ gesture can look like a new one.
 real path), the scribble (it ends a chain or drops a miracle) and the square
 wave (it can start a story of the game). It does nothing with a miracle or an
 object in the Hand, after a draw that did not end with the release of the
-draw button, and for a path that is too short: a box under a fifth or a path
-under half of `gesture_size_cm`. So a tap of B stays a tap.
+draw button, after a controller stops giving data, and for a path that is too
+short: a box under a fifth or a path under half of `gesture_size_cm`. So a
+tap of B stays a tap.
 
 `GestureAirForce(type, why)` puts the gesture of a move of the spell book in
 the same wait (see "The book of a fight"). Only the step of the fight gets it.

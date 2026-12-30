@@ -355,10 +355,14 @@ inline void AddTemplate(Library* library, const float* points, int count,
 }
 
 // The best and the next type for a path, of the types in the mask `asked`.
+// The circle takes part in each compare, also when the game does not ask for
+// it: a plain circle is near a heart and near a spiral, and with no circle in
+// the compare it is one of them.
 // `closed` is the path with a line from its end to its start, or a shape that
 // is not ok. `skip` is a template that takes no part (for a test), or -1.
 inline Choice Choose(const Library& library, const Shape& path,
                      const Shape& closed, unsigned asked, int skip = -1) {
+  if (asked != 0) asked |= 1u << kCircle;
   float score[kMostTypes];
   int source[kMostTypes];
   for (int i = 0; i < kMostTypes; ++i) {

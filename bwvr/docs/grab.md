@@ -888,14 +888,17 @@ Test keys for the desktop runs only:
   behind the palm goes onto the base of the tree nearest to it.
   `locked` puts the Hand's point 0.5 units over the point of the object of
   `test_script_lock`. `bell` does not move the hand: with `test_script_lock=3`
-  the game makes a bell of a quest on open land, 40 cm of the room or more from
+  the game makes a bell of a quest on open land, 30 cm of the room or more from
   the Hand's point.
 - `test_script_lock`: makes an object that only a script watches
   ([village.md](village.md)) from a plain object. 1 takes the house (`Abode`)
   that is nearest to the Hand's point, and 2 the nearest rock that a press
   taps. The first word `locked` or `aimfar` of the run sets the flag of
   `SET_ID_PICKUPABLE` 0, one time and only in the memory of the game. 3
-  takes the bell that the word `bell` made. The default is 0, and the key is
+  takes the bell that the word `bell` made. 4 takes a real bell of the quest
+  of Land 4 in a saved game, and writes nothing: each word uses the next place
+  of `seek_lock` (`x,z;x,z`) and the bell nearest to it. The log then says when
+  a script takes the click. The default is 0, and the key is
   for tests only. The log then has the clicked object of the scripts after each
   press and each release.
 - `far_test_script=1`: only an object that only a script watches is a far

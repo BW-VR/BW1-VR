@@ -812,6 +812,8 @@ uint64_t g_script_clicks = 0;
 uint64_t g_script_guards = 0;
 void* g_test_lock = nullptr;
 void* g_test_lock_table = nullptr;
+// test_script_lock=4: the bell of the last click, until its script takes it.
+void* g_quest_clicked = nullptr;
 // The word "bell": the next step of the interface makes a bell there.
 bool g_test_bell_wait = false;
 float g_test_bell_at[3] = {0.0f, 0.0f, 0.0f};
@@ -7421,6 +7423,7 @@ int __fastcall h_RightPress(void* self, void* unused) {
   if (script_click) {
     g_click_guard.Press();
     ++g_script_clicks;
+    if (pressed == g_test_lock) g_quest_clicked = pressed;
   }
   const int result = g_click_press ? 1 : o_RightPress(self, unused);
   if (fresh && (script_click || g_test_lock != nullptr)) {
@@ -11259,7 +11262,7 @@ namespace {
 //   locked  The Hand's point goes to the object of test_script_lock: 0.5 units
 //           over its point.
 //   bell    With test_script_lock=3, the game makes a bell of a quest on open
-//           land, 40 cm of the room or more from the Hand's point
+//           land, 30 cm of the room or more from the Hand's point
 //           (MakeTestBell). The hand does not move.
 enum {
   kPlanNone = 0, kPlanScroll, kPlanAir, kPlanCrown, kPlanPalm, kPlanCreature,
@@ -11526,7 +11529,10 @@ bool FeelEntry(int index, char* cls, size_t size, float* height_pct,
 // that a press taps. The first call sets the flag that SET_ID_PICKUPABLE 0
 // sets: bit 0x20 of the byte at Object+0x25. It writes one bit of the memory
 // of the game, one time in a run, and nothing else. 3 is the bell that the
-// word "bell" made (MakeTestBell), which has the flag. least and most are
+// word "bell" made (MakeTestBell), which has the flag. 4 is a real bell of the
+// quest in a saved game: each use takes the next place of seek_lock
+// ("x,z;x,z") and the bell nearest to it, and it writes nothing. least and
+// most are
 // distances from the Hand's point in meters of the room. With by_aim, the aim
 // must reach the object too.
 bool TestScriptLock(float least, float most, bool by_aim, float out[3],
@@ -11541,6 +11547,51 @@ bool TestScriptLock(float least, float most, bool by_aim, float out[3],
            "%llu", g_test_lock, key, g_frame);
     g_test_lock = nullptr;
     return false;
+  }
+  if (key == 4) {
+    static int used = 0;
+    float at[2];
+    if (!PlanNumbers("seek_lock", used++, 2, at)) {
+      ModLog("script click : test_script_lock=4: seek_lock has no place for "
+             "this word, frame %llu", g_frame);
+      return false;
+    }
+    int nearest = -1, bells = 0;
+    float best_units = 1e30f;
+    for (int i = 0; i < g_candidate_count; ++i) {
+      const Candidate& c = g_candidates[i];
+      if (strcmp(ClassName(c.object), "PuzzleTotem") != 0 ||
+          (static_cast<const uint8_t*>(c.object)[kObjectLockByte] &
+           kObjectLockBit) == 0) {
+        continue;
+      }
+      ++bells;
+      const float dx = c.position[0] - at[0], dz = c.position[2] - at[1];
+      const float d = sqrtf(dx * dx + dz * dz);
+      if (!(d < best_units)) continue;
+      best_units = d;
+      nearest = i;
+    }
+    if (nearest < 0) {
+      ModLog("script click : test_script_lock=4: no bell with the flag among "
+             "%d candidates, frame %llu", g_candidate_count, g_frame);
+      return false;
+    }
+    const Candidate& c = g_candidates[nearest];
+    g_test_lock = c.object;
+    g_test_lock_table = *static_cast<void* const*>(c.object);
+    ModLog("script click : test_script_lock=4: the bell %p at %.2f %.2f %.2f "
+           "is %.1f units from the place %.1f %.1f (%d bells). A valid tap: "
+           "%d. A valid take: %d. A press: %s. It is %.2f m of the room from "
+           "the Hand's point, frame %llu", c.object, c.position[0],
+           c.position[1], c.position[2], best_units, at[0], at[1], bells,
+           TapIsValid(c.object, status) ? 1 : 0,
+           TakeClassValid(c.object, status) ? 1 : 0,
+           PressWords(c.object, PressKind(c.object, status)),
+           Distance(c.position, g_target) / units, g_frame);
+    for (int k = 0; k < 3; ++k) out[k] = c.position[k];
+    if (height != nullptr) *height = BodyOf(c.object).height;
+    return true;
   }
   if (key == 3 && g_test_lock == nullptr) {
     ModLog("script click : test_script_lock=3: there is no bell. The word "
@@ -11598,7 +11649,7 @@ bool TestScriptLock(float least, float most, bool by_aim, float out[3],
 
 // OPEN LAND for the words open and bell: the nearest point of the land (not
 // the sea) on rings of 10 cm of the room round the Hand's point, in the middle
-// of the view and 40 cm of the room or more from the body of each candidate.
+// of the view and clear_cm of the room or more from the body of each candidate.
 // Of the points of the first ring with one, the lowest in the picture.
 struct OpenLand {
   float at[3];
@@ -11606,8 +11657,9 @@ struct OpenLand {
   int ring_cm;
   int off_view;    // the points that are off the middle of the view
 };
-bool FindOpenLand(int first_cm, int last_cm, float units, OpenLand* out) {
-  const float clear = 0.40f * units;
+bool FindOpenLand(int first_cm, int last_cm, int clear_cm, float units,
+                  OpenLand* out) {
+  const float clear = 0.01f * clear_cm * units;
   for (int r = first_cm; r <= last_cm; r += 10) {
     float lowest = -1.0f;
     const int steps = r == 0 ? 1 : 16;
@@ -11726,14 +11778,45 @@ void MakeTestBell() {
 // of the BaseInfo at GInterface+0x45C are 0). This does the same for the bell
 // of the test, one time for each game turn, so the log counts the clicks that
 // a script gets.
+// With test_script_lock=4 the script of the quest runs, so the mod only looks:
+// it says how many game turns after a click on a bell the script took the
+// clicked object away.
+void WatchQuestBell(int32_t turn) {
+  static int32_t clicked_at = 0;
+  static int taken = 0;
+  void*& clicked = g_quest_clicked;
+  void* const now = ClickedObject();
+  if (now != nullptr && now == g_test_lock) {
+    if (clicked != now || clicked_at == 0) clicked_at = turn;
+    clicked = now;
+    return;
+  }
+  if (clicked == nullptr) return;
+  if (now == nullptr) ++taken;
+  ModLog("script click : the click on the bell %p is over %d game turns after "
+         "the mod saw it: %s (%d in all), frame %llu", clicked,
+         clicked_at != 0 ? turn - clicked_at : 0,
+         now == nullptr ? "a script took the clicked object away"
+                        : "a different object has the click",
+         taken, g_frame);
+  clicked = nullptr;
+  clicked_at = 0;
+}
+
 void WatchTestBell() {
   static const int key = TestKey("test_script_lock");
   static int32_t last_turn = -1;
   static int clicks = 0;
-  if (key != 3 || g_test_lock == nullptr || g_face == nullptr) return;
+  if ((key != 3 && key != 4) || g_test_lock == nullptr || g_face == nullptr) {
+    return;
+  }
   const uint8_t* game = *reinterpret_cast<uint8_t* const*>(kGame);
   if (game == nullptr) return;
   const int32_t turn = *reinterpret_cast<const int32_t*>(game + kGameTurn);
+  if (key == 4) {
+    WatchQuestBell(turn);
+    return;
+  }
   if (turn == last_turn) return;
   last_turn = turn;
   if (ClickedObject() != g_test_lock) return;
@@ -12133,12 +12216,12 @@ bool PlanPoint(int word, float out[3]) {
     static const int key = TestKey("test_script_lock");
     OpenLand land = {};
     if (key != 3 || g_test_lock != nullptr ||
-        !FindOpenLand(40, 150, units, &land)) {
+        !FindOpenLand(30, 150, 12, units, &land)) {
       ModLog("hand pick    : seek plan: bell. %s, frame %llu",
              key != 3 ? "The word needs test_script_lock=3"
              : g_test_lock != nullptr
                  ? "The game has the bell already"
-                 : "No open land in the view 40 cm to 1.5 m of the room from "
+                 : "No open land in the view 30 cm to 1.5 m of the room from "
                    "the Hand",
              g_frame);
       return false;
@@ -12154,7 +12237,7 @@ bool PlanPoint(int word, float out[3]) {
   }
   if (word == kPlanOpen) {
     OpenLand land = {};
-    if (!FindOpenLand(0, 150, units, &land)) {
+    if (!FindOpenLand(0, 150, 40, units, &land)) {
       ModLog("hand pick    : seek plan: open. No open land in the view within "
              "1.5 m of the room of the Hand (%d candidates, %d points off the "
              "middle of the view), frame %llu",

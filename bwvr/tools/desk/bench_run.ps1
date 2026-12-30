@@ -308,6 +308,9 @@ if ($Read.Count -gt 0) {
     # nearest tree.
     $keys = "profile=$ProfileLevel;god_zoom_about=0;far_test_influence=1;grab_hand=1;far_grab_max_m=0;seek_plan=gostore,store,treebase"
     if ($start) { $keys = "fake_controller_play_frame=800;$keys" }
+    # A measure needs the full frame rate, so spawn_run.ps1 must not give
+    # test_frame_rate=60.
+    $keys = "test_frame_rate=0;$keys"
     if ($Seconds -le 0) {
         # The start of the run, the frames of the recipe at 45 frames a
         # second, and 6 s.

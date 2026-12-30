@@ -61,6 +61,10 @@ if ($KeepSave -ne '') { $saves.KeepSave = $KeepSave }
 # pitch -6) points at OK.
 . (Join-Path $sp 'dialog.ps1')
 if (-not $script:DialogRowY.ContainsKey($Choice)) { "no choice named $Choice"; exit 7 }
+# The frames of a recipe fit a game at about 60 frames a second. With
+# backend=vulkan a desktop frame is 1.5 to 3 ms, so the run has the test key
+# test_frame_rate=60, when -Set does not give the key.
+if ((Get-BwvrBackend) -eq 'vulkan' -and $Set -notmatch '(^|;)\s*(test_frame_rate|backend)\s*=') { $Set = "test_frame_rate=60;$Set".TrimEnd(';') }
 $deadline = (Get-Date).AddMinutes($Minutes)
 while ((Get-Date) -lt $deadline) {
     $idle = [int](& (Join-Path $sp 'idle_seconds.ps1'))

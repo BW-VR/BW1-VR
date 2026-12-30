@@ -394,8 +394,12 @@ other release goes to the game.
   `-Kind bell` and `-Kind farbell` are the same two on a real bell
   (`test_script_lock=3`). A watcher of the mod reads the clicked object on each
   game turn and takes it away, as the script of the bells does.
-- Not run: `-Kind bell`, `-Kind farbell`, the quest of the bells in Land 4 and
-  the singing stones.
+- `-Kind quest` and `-Kind farquest` click the real bells of Land 4, at the
+  Hand and with the far touch, in a saved game of Land 4 (`-Save <name>`,
+  `test_script_lock=4`). The first grip clicks the scroll of the quest. The
+  line `a script took the clicked object away` says that the script of the
+  quest got the click.
+- Not run: the singing stones.
 - Known limit: a bell that the Hand's point is not in gives way to a target of
   the aim, as each object that only a script watches.
 - Known limit: the release of `fn_005D3700` also counts for an object with no

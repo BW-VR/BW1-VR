@@ -957,7 +957,21 @@ const wchar_t* HoldWords() {
   return L"Open to drop";
 }
 
+// The hand mode of the game says that the Hand is on an object to take or on
+// a bulk source, but the press of the grip is a tap or a click: a bell of a
+// quest, or a house that only a script watches. So the press decides the line
+// of the grip.
+bool GripTapsHere() {
+  bool acts = false;
+  return HandDirectNearTargetObject(&acts) != nullptr && acts &&
+         HandDirectPressKind() == near_math::kTap;
+}
+
 void AddPrompts(Content cards[kHands], int context, bool first_show) {
+  if ((context == kCtxCollect || context == kCtxTake) && GripTapsHere()) {
+    AddPrompt(cards, kWordGrab, L"Activate", kToneGrab);
+    return;
+  }
   switch (context) {
     case kCtxDialog:
       AddPrompt(cards, kWordAction, L"Select", kToneAction);
@@ -2547,7 +2561,8 @@ void LearnFrame(double now, float dt, int context) {
   const bool known = g_have_facts && g_facts_frame == g_frame;
   const bool holding = known && g_facts_holding;
   const bool grip = ControllersGripClosed();
-  const int on = context == kCtxTake      ? hint_learn_math::kSkillTake
+  const int on = GripTapsHere()           ? kNoSkill
+                 : context == kCtxTake    ? hint_learn_math::kSkillTake
                  : context == kCtxCollect ? hint_learn_math::kSkillCollect
                                           : kNoSkill;
   const int took = hint_learn_math::TakeStep(&g_take_watch, on, grip, holding,

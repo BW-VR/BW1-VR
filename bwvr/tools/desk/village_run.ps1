@@ -650,6 +650,39 @@ if ($Kind -eq 'totem') {
         $keys = "$keys;far_test_script=1"
     }
     $keys = "fake_head_pitch=-25;$keys;test_script_lock=3;seek_go=1810.8,2680.1"
+} elseif ($Kind -in 'quest', 'farquest') {
+    # The bells of the quest of Land 4 (land4meteorites.txt, Land4Puzzle), in
+    # a saved game of Land 4: -Save <name>. The first grip clicks the scroll of
+    # the quest when it is not active yet, and the story of the quest plays.
+    # The bells stand round the meteor at 2519,3081. test_script_lock=4 finds
+    # each bell by its place in the script (seek_lock). The first tune is the
+    # bells 1, 2 and 3. The steps click them in this order, many times, because
+    # the tune starts again after a wrong bell and after 10 s with no bell. The
+    # lines "a script took the clicked object away" prove that the quest got
+    # the click. quest: the Hand is in the bell. farquest: the aim is on the
+    # bell. -Set "script_click=2" makes the bells no target: no such line.
+    $far = $Kind -eq 'farquest'
+    if ($Census -eq '') { $Census = '890' }
+    if ($Plan -eq '') { $Plan = 'go,scrolls' + $(if ($far) { '' } else { ',locked' * 14 }) }
+    $bells = '2538.99,3076.03', '2539.54,3085.68', '2534.25,3096.16'
+    $keys = "$keys;fake_head_pitch=-35;test_script_lock=4;seek_go=$(if ($far) { '2545.0,3115.0' } else { '2545.0,3110.0' });" +
+            'seek_lock=' + ((0..13 | ForEach-Object { $bells[$_ % 3] }) -join '|')
+    if ($far) {
+        $keys = "$keys;far_test_script=1"
+        $points = '0,-30,60 0,0,45'
+    } else {
+        $keys = "$keys;far_grab=0"
+    }
+    if ($Steps -eq '') {
+        $Steps = $pre + 'seek@920+1 shot@980+1 seek@1000+1 grip@1030+12'
+        if ($far) { $Steps += ' point@1340+1' }
+        for ($i = 0; $i -lt 14; $i++) {
+            $f = 1370 + 90 * $i
+            $Steps += if ($far) { " aimfar@$f+1 grip@$($f + 40)+20" } else { " seek@$f+1 grip@$($f + 20)+12" }
+            if ($i -lt 3) { $Steps += " shot@$($f + 46)+1" }
+        }
+    }
+    if ($Seconds -eq 0) { $Seconds = 90 }
 } elseif ($Kind -eq 'throwpile') {
     # Wood thrown into the pile of the Village Store. The grip takes wood
     # from the pile and opens (the bundle stays in the Hand), as in -Kind
@@ -1153,7 +1186,7 @@ if ($Kind -eq 'book') {
     $pattern = '^spell book   :|^book bubble  :|^village      : (test key|the pool|the miracle icon)|^miracle      : (?!miracle_).*(active in the Hand|left the Hand|takes)|' +
                '^controllers  : (the fake x|the word book|the first face button)|^haptics      : (cast|refused)|^hand         : state'
 }
-if ($Kind -in 'scriptclick', 'farscript', 'bell', 'farbell') {
+if ($Kind -in 'scriptclick', 'farscript', 'bell', 'farbell', 'quest', 'farquest') {
     $pattern = '^script click :|^hand press   : the grip|^hand pick    : (seek (plan|census)|the target is|no target)|^far grab    : (target|aimfar|the grip|the press|off|on again)'
 }
 # The hint cards of this hand go in the list: the left hand for the page
